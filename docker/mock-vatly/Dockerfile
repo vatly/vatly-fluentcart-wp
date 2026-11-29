@@ -3,6 +3,7 @@ FROM php:8.2-cli-alpine
 WORKDIR /srv
 COPY server.php /srv/server.php
 COPY router.php /srv/router.php
+COPY deliver.php /srv/deliver.php
 
 EXPOSE 8080
 

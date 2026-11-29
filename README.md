@@ -36,7 +36,7 @@ Vatly's job, not yours:
 
 - WordPress 6.2 or newer
 - PHP 8.1 or newer
-- [FluentCart](https://fluentcart.com) 2.3 or newer, installed and active
+- [FluentCart](https://fluentcart.com) 2.3 or newer, installed and active (tested up to 2.3.3)
 - A [Vatly](https://vatly.com) account with API credentials
 
 ## Quick start

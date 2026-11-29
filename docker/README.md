@@ -113,6 +113,12 @@ not from inside this dev environment.
 
 ## Notes
 
+- **FluentCart version**: `setup.sh` installs FluentCart 2.3.3, the release
+  the plugin is tested against, from WordPress.org. The plugin needs 2.3 or
+  newer. Pick another release with `FLUENTCART_VERSION`, for example
+  `docker compose run --rm -e FLUENTCART_VERSION=latest wp-cli setup-vatly-fluentcart.sh`.
+  On an existing site, switch with
+  `docker compose run --rm wp-cli wp --allow-root plugin install fluent-cart --version=2.3.3 --force --activate`.
 - **FluentCart Pro vs free**: `setup.sh` installs the free version from
   WordPress.org (slug `fluent-cart`). If your gateway plugin needs Pro APIs,
   drop the Pro zip into the repo root and run:

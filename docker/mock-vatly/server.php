@@ -96,14 +96,40 @@ final class MockVatly
             return;
         }
 
+        // `php -S` only sends the response when the script ends, so delivering
+        // here would hold the caller's API request open until the webhook
+        // returns. FluentCart 2.3 records refunds under a per-order lock that
+        // the admin refund request holds while it waits for this response, so
+        // an inline refund.completed would wait on that lock and both sides
+        // stall until the client times out. Hand delivery to a detached
+        // process instead, as real Vatly delivers out of band.
+        $file = tempnam(sys_get_temp_dir(), 'mock-vatly-hooks-');
+        file_put_contents($file, json_encode($this->deferredWebhooks));
+        $this->deferredWebhooks = [];
+
+        exec(sprintf(
+            '%s %s %s > /dev/null 2>&1 &',
+            escapeshellarg(PHP_BINARY),
+            escapeshellarg(__DIR__ . '/deliver.php'),
+            escapeshellarg($file)
+        ));
+    }
+
+    /**
+     * Deliver webhooks queued by {@see flushDeferredWebhooks()}; run by
+     * deliver.php in its own process.
+     */
+    public function deliverQueued(string $file): void
+    {
+        $hooks = json_decode((string) file_get_contents($file), true) ?: [];
+        @unlink($file);
+
         // Let the caller finish persisting its local record first.
         usleep(300000);
 
-        foreach ($this->deferredWebhooks as $hook) {
+        foreach ($hooks as $hook) {
             $this->emit_webhook($hook['url'], $hook['event'], $hook['object'], $hook['type'], $hook['id']);
         }
-
-        $this->deferredWebhooks = [];
     }
 
     /**

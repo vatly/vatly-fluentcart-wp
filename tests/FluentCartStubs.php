@@ -623,7 +623,8 @@ namespace FluentCart\App\Events\Subscription {
         /** @var array<int, self> phpunit-only */
         public static array $dispatched = [];
 
-        public function __construct(public mixed $subscription, public mixed $order = null, public mixed $customer = null) {}
+        /** @param array<string, mixed> $meta */
+        public function __construct(public mixed $subscription, public mixed $order = null, public mixed $customer = null, public array $meta = []) {}
 
         public function dispatch(): void { self::$dispatched[] = $this; }
     }
@@ -655,7 +656,7 @@ namespace FluentCart\App\Events\Order {
         /** @var array<int, self> phpunit-only */
         public static array $dispatched = [];
 
-        public function __construct(public mixed $order, public mixed $transaction = null, public mixed $oldStatus = null, public mixed $newStatus = null, public mixed $reason = null) {}
+        public function __construct(public \FluentCart\App\Models\Order $order, public mixed $transaction = null, public mixed $oldStatus = null, public mixed $newStatus = null, public mixed $reason = null) {}
 
         public function dispatch(): void { self::$dispatched[] = $this; }
     }
@@ -666,7 +667,7 @@ namespace FluentCart\App\Events\Order {
         public static array $dispatched = [];
 
         /** @param array<string, mixed> $activity */
-        public function __construct(public mixed $order, public mixed $oldStatus = null, public mixed $newStatus = null, public mixed $manageStock = true, public array $activity = [], public string $type = 'payment_status') {}
+        public function __construct(public \FluentCart\App\Models\Order $order, public mixed $oldStatus = null, public mixed $newStatus = null, public mixed $manageStock = true, public array $activity = [], public string $type = 'payment_status') {}
 
         public function dispatch(): void { self::$dispatched[] = $this; }
     }
