@@ -70,8 +70,9 @@ final class InvoiceShortcodes
 
         return sprintf(
             '<a class="vatly-invoice-button button" href="%s" target="_blank" rel="noopener" '
-            . 'style="display:inline-block;padding:10px 18px;background:#1f6feb;color:#fff;'
-            . 'border-radius:6px;text-decoration:none;font-weight:600;">%s</a>',
+            . 'style="display:inline-block;padding:8px 14px;border:1px solid #d0d5dd;border-radius:6px;'
+            . 'background:#fff;color:#2f3448;font-size:14px;font-weight:500;line-height:1.4;'
+            . 'text-decoration:none;">%s</a>',
             esc_url($url),
             esc_html__('Download official Vatly invoice', 'vatly-for-fluentcart')
         );

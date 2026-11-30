@@ -168,7 +168,15 @@ final class MoRInvoiceGuard
             return;
         }
 
-        echo '<div class="vatly-receipt-invoice-link" style="margin-top:16px;">'
+        // Laid out like FluentCart's own receipt sections (Downloads, Licenses):
+        // a 16px semibold heading, a line of 14px body text, then the button.
+        echo '<div class="vatly-receipt-invoice-link" style="margin:16px 0 24px;">'
+            . '<p style="margin:0 0 4px;font-size:16px;font-weight:600;line-height:24px;color:#2c3e50;">'
+            . esc_html__('Invoice', 'vatly-for-fluentcart')
+            . '</p>'
+            . '<p style="margin:0 0 12px;font-size:14px;line-height:20px;color:#565865;">'
+            . esc_html__('Vatly sold this order as Merchant of Record and issued its official invoice.', 'vatly-for-fluentcart')
+            . '</p>'
             . wp_kses_post($html)
             . '</div>';
     }
