@@ -76,18 +76,21 @@ fi
 # Activate our gateway plugin.
 wp_run plugin activate "$PLUGIN_SLUG"
 
-# Configure the gateway to point at the mock Vatly server.
-# All settings live in a single option as a JSON blob — see VatlyConfig.
+# Configure the gateway to point at the mock Vatly server. Settings live in
+# FluentCart's store with the secrets encrypted (see VatlySettings); api_url
+# is a dev-only override VatlyConfig reads from the same settings.
 echo "==> Wiring Vatly gateway settings"
-wp_run option update fluent_cart_vatly_settings --format=json <<JSON
-{
-  "is_active": true,
-  "payment_mode": "test",
-  "test_api_key": "test_localdevkeyXXXXXXXXX",
-  "test_webhook_secret": "$WEBHOOK_SECRET",
-  "api_url": "$MOCK_VATLY"
-}
-JSON
+export WEBHOOK_SECRET MOCK_VATLY
+wp_run eval '
+use Vatly\FluentCart\PaymentMethod\VatlySettings;
+$settings = array_merge(fluent_cart_get_option(VatlySettings::METHOD_HANDLER, []) ?: [], VatlySettings::encryptSecrets([
+	"is_active"           => "yes",
+	"test_api_key"        => "test_localdevkeyXXXXXXXXX",
+	"test_webhook_secret" => getenv("WEBHOOK_SECRET"),
+	"api_url"             => getenv("MOCK_VATLY"),
+]));
+fluent_cart_update_option(VatlySettings::METHOD_HANDLER, $settings);
+'
 
 echo
 echo "==> Setup complete"
