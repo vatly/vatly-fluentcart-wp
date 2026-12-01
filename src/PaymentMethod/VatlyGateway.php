@@ -195,10 +195,10 @@ final class VatlyGateway extends AbstractPaymentGateway
      *
      * Returns the scalar vendor (Vatly) refund id on success and a WP_Error on
      * failure, matching FluentCart's gateway contract: core's
-     * Refund::processRefund assigns the return value directly to the refund
-     * transaction's `vendor_charge_id`.
-     * verified: FluentCart free 2.2.0 — app/Services/Payments/Refund.php:99-106
-     * (`$refundTransaction->vendor_charge_id = $vendorRefundId`).
+     * Refund::processRefund uses the return value as the refund transaction's
+     * `vendor_charge_id`.
+     * verified: FluentCart free 2.3.3 — app/Services/Payments/Refund.php:229-238
+     * (refundOnGateway) and :254 (`'vendor_charge_id' => $vendorRefundId`).
      *
      * Parameters are untyped to stay signature-compatible with FluentCart's
      * untyped AbstractPaymentGateway::processRefund($transaction, $amount, $args);

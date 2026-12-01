@@ -17,6 +17,9 @@ ADMIN_PASS="${ADMIN_PASS:-admin}"
 ADMIN_EMAIL="${ADMIN_EMAIL:-admin@example.com}"
 MOCK_VATLY="${MOCK_VATLY:-http://localhost:8080}"
 WEBHOOK_SECRET="${WEBHOOK_SECRET:-mock-secret-for-dev-only-do-not-use-in-prod}"
+# The FluentCart release the plugin is tested against. The plugin needs 2.3 or
+# newer; set FLUENTCART_VERSION=latest to try the newest wordpress.org release.
+FLUENTCART_VERSION="${FLUENTCART_VERSION:-2.3.3}"
 
 cd /var/www/html
 
@@ -43,8 +46,13 @@ wp_run rewrite flush --hard
 # AbstractPaymentGateway surface and the customer/product/order models, all
 # of which ship in the free version.
 if ! wp_run plugin is-installed fluent-cart; then
-	echo "==> Installing FluentCart (free)"
-	if ! wp_run plugin install fluent-cart --activate; then
+	echo "==> Installing FluentCart (free) $FLUENTCART_VERSION"
+	if [ "$FLUENTCART_VERSION" = "latest" ]; then
+		set -- fluent-cart
+	else
+		set -- fluent-cart --version="$FLUENTCART_VERSION"
+	fi
+	if ! wp_run plugin install "$@" --activate; then
 		echo "!! FluentCart install failed — the plugin slug or wp.org availability"
 		echo "!! may have changed. Drop the FluentCart zip into the repo root and"
 		echo "!! run: wp plugin install /var/www/html/wp-content/plugins/vatly-for-fluentcart/<zip> --activate"
@@ -53,6 +61,7 @@ if ! wp_run plugin is-installed fluent-cart; then
 else
 	wp_run plugin is-active fluent-cart || wp_run plugin activate fluent-cart
 fi
+echo "==> FluentCart $(wp_run plugin get fluent-cart --field=version) is active"
 
 # Plugin composer deps must already be installed on the host — the wp-cli
 # image is alpine and doesn't ship composer, and the bind-mount means
@@ -67,18 +76,21 @@ fi
 # Activate our gateway plugin.
 wp_run plugin activate "$PLUGIN_SLUG"
 
-# Configure the gateway to point at the mock Vatly server.
-# All settings live in a single option as a JSON blob — see VatlyConfig.
+# Configure the gateway to point at the mock Vatly server. Settings live in
+# FluentCart's store with the secrets encrypted (see VatlySettings); api_url
+# is a dev-only override VatlyConfig reads from the same settings.
 echo "==> Wiring Vatly gateway settings"
-wp_run option update fluent_cart_vatly_settings --format=json <<JSON
-{
-  "is_active": true,
-  "payment_mode": "test",
-  "test_api_key": "test_localdevkeyXXXXXXXXX",
-  "test_webhook_secret": "$WEBHOOK_SECRET",
-  "api_url": "$MOCK_VATLY"
-}
-JSON
+export WEBHOOK_SECRET MOCK_VATLY
+wp_run eval '
+use Vatly\FluentCart\PaymentMethod\VatlySettings;
+$settings = array_merge(fluent_cart_get_option(VatlySettings::METHOD_HANDLER, []) ?: [], VatlySettings::encryptSecrets([
+	"is_active"           => "yes",
+	"test_api_key"        => "test_localdevkeyXXXXXXXXX",
+	"test_webhook_secret" => getenv("WEBHOOK_SECRET"),
+	"api_url"             => getenv("MOCK_VATLY"),
+]));
+fluent_cart_update_option(VatlySettings::METHOD_HANDLER, $settings);
+'
 
 echo
 echo "==> Setup complete"

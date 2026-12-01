@@ -243,7 +243,7 @@ final class Processor
      * (`$order->payment_redirect_url ?? home_url('/checkout/...')`) always fell
      * through to a guessed `/checkout/<outcome>` path that isn't a real route.
      *
-     * verified: FluentCart free 2.2.0 — app/Models/OrderTransaction.php:225
+     * verified: FluentCart free 2.3.3 — app/Models/OrderTransaction.php:305
      * (`getReceiptPageUrl()`); confirmed end-to-end: the hosted-checkout return
      * lands the customer on the receipt page.
      */

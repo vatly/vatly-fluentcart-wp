@@ -66,8 +66,8 @@ final class MoRInvoiceGuard
      * (event `order_paid`, subject "Purchase Receipt #{{order.invoice_no}}") — the
      * only customer mail that doubles as FluentCart's own invoice and the only one
      * that can attach FluentCart's PDF receipt. Verified against the notification
-     * registry: FluentCart free 1.3.28 —
-     * app/Services/Email/EmailNotifications.php:87 (`order_paid_customer`).
+     * registry: FluentCart free 2.3.3 —
+     * app/Services/Email/EmailNotifications.php:104 (`order_paid_customer`).
      */
     private const SUPPRESSED_MAIL_NAME = 'order_paid_customer';
 
@@ -81,11 +81,11 @@ final class MoRInvoiceGuard
         // (1) Suppress FluentCart's own competing customer receipt/invoice email
         // (and its PDF attachment) for Vatly orders. Returning false from this
         // filter makes the mailer `continue` past that one notification.
-        // verified: FluentCart free 1.3.28 — app/Services/Email/EmailNotificationMailer.php:165
+        // verified: FluentCart free 2.3.3 — app/Services/Email/EmailNotificationMailer.php:447
         add_filter('fluent_cart/should_send_email_notification', [$this, 'suppressCompetingReceiptEmail'], 10, 2);
 
         // (2) Surface the Vatly invoice link in the customer-facing receipt.
-        // verified: FluentCart free 1.3.28 — app/Services/Renderer/Receipt/ThankYouRender.php:162
+        // verified: FluentCart free 2.3.3 — app/Services/Renderer/Receipt/ThankYouRender.php:221
         // (ThankYouRender fires this action with the renderer $config array, which
         // carries the `order` Order).
         add_action('fluent_cart/receipt/thank_you/after_order_items', [$this, 'renderReceiptInvoiceLink'], 10, 1);
@@ -168,7 +168,15 @@ final class MoRInvoiceGuard
             return;
         }
 
-        echo '<div class="vatly-receipt-invoice-link" style="margin-top:16px;">'
+        // Laid out like FluentCart's own receipt sections (Downloads, Licenses):
+        // a 16px semibold heading, a line of 14px body text, then the button.
+        echo '<div class="vatly-receipt-invoice-link" style="margin:16px 0 24px;">'
+            . '<p style="margin:0 0 4px;font-size:16px;font-weight:600;line-height:24px;color:#2c3e50;">'
+            . esc_html__('Invoice', 'vatly-for-fluentcart')
+            . '</p>'
+            . '<p style="margin:0 0 12px;font-size:14px;line-height:20px;color:#565865;">'
+            . esc_html__('Vatly sold this order as Merchant of Record and issued its official invoice.', 'vatly-for-fluentcart')
+            . '</p>'
             . wp_kses_post($html)
             . '</div>';
     }
