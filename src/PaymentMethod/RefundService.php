@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Vatly\FluentCart\PaymentMethod;
 
+use FluentCart\App\Models\OrderItem;
 use FluentCart\App\Models\OrderTransaction;
 use FluentCart\App\Services\Payments\Refund;
 use Throwable;
@@ -19,11 +20,11 @@ use WP_Error;
  * and need no item breakdown.
  *
  * **Partial refunds** route to Vatly's item-level `POST /orders/{id}/refunds`
- * endpoint, which refunds against specific order lines. We support this for
- * single-line orders (the amount attributes cleanly to the one line);
- * multi-line orders return a clear `WP_Error` directing the merchant to the
- * Vatly dashboard, since distributing a flat amount across lines would make
- * implicit accounting decisions (see issue #4).
+ * endpoint, which refunds against specific order lines. On a single-line
+ * order the amount attributes cleanly to the one line; on a multi-line order
+ * each item the admin selected is refunded against its own line. A flat
+ * amount on a multi-line order returns a clear `WP_Error`, since distributing
+ * it across lines would make implicit accounting decisions (see issue #4).
  *
  * **Async state caveat.** Vatly's refund API is asynchronous: the response to
  * `createFullRefundForOrderId` is a `Refund` resource in `pending` (or
@@ -122,7 +123,7 @@ final class RefundService
             'payment_mode'     => $transaction->payment_mode,
             'status'           => $this->toFluentCartStatus($refund),
             'total'            => $transactionTotal,
-        ], $transaction);
+        ] + $this->reason($args), $transaction);
 
         // Scalar vendor refund id → FluentCart stamps it on the refund txn it created.
         return (string) ($refund->id ?? '');
@@ -138,11 +139,15 @@ final class RefundService
      * refund of that one line, so we send one `items` entry with the line's
      * `itemId` and the amount in Vatly's Money shape.
      *
-     * **Multi-line orders are ambiguous** (see issue #4): without merchant
-     * input, distributing the flat refund amount across lines makes implicit
-     * accounting decisions. Rather than guess, we surface a clear `WP_Error`
-     * directing the merchant to issue a full refund here or a per-item refund
-     * from the Vatly dashboard. No API call is made in that case.
+     * **Multi-line orders** are refunded per item when the admin picked items
+     * in FluentCart's refund modal: FluentCart passes them as
+     * `refunded_items`, each with its own `refund_amount`, and each one is
+     * sent as one `items` entry for its Vatly order line (see
+     * {@see self::itemRefunds()}). A flat amount without items, or one that
+     * includes shipping, stays ambiguous (see issue #4): splitting it across
+     * lines would make implicit accounting decisions, and Vatly has no
+     * shipping line to refund it against. Rather than guess, we return a
+     * clear `WP_Error` and make no refund call.
      *
      * @param int                  $amount Refund amount in cents (already known partial).
      * @param array<string, mixed> $args   Optional: reason.
@@ -163,33 +168,32 @@ final class RefundService
 
         $lines = $order->lines();
 
-        if (count($lines) !== 1) {
+        // An item refund from FluentCart's refund screen: the selected items'
+        // amounts, by order item id. Anything above them is shipping, which
+        // Vatly never charged, so there is no line to refund it against.
+        $selected = $this->selectedItemAmounts($args);
+        if (! empty($args['is_item_refund']) && array_sum($selected) !== $amount) {
             return new WP_Error(
-                'vatly_partial_refund_multiline_unsupported',
-                __('Partial refunds for multi-item orders aren\'t supported yet — issue a full refund here, or partially refund a specific item from the Vatly dashboard.', 'vatly-for-fluentcart')
+                'vatly_partial_refund_shipping_unsupported',
+                __('Vatly can refund the selected items, but not shipping. Refund the items without shipping.', 'vatly-for-fluentcart')
             );
         }
 
-        // Exactly one line — safe to attribute the whole partial amount to it.
-        $line     = $this->firstLine($lines);
-        $currency = $line->total->currency ?? ($transaction->currency ?? null);
-
-        $item = [
-            'itemId' => $line->id,
-            'amount' => [
-                'value'    => number_format($amount / 100, 2, '.', ''),
-                'currency' => $currency,
-            ],
-        ];
-        if (($args['reason'] ?? null) !== null) {
-            $item['description'] = $args['reason'];
+        if (count($lines) === 1) {
+            // Exactly one line — safe to attribute the whole partial amount to it.
+            $items = [$this->refundItem($this->firstLine($lines), $amount, $transaction, $args)];
+        } else {
+            $items = $this->itemRefunds($lines, $transaction, $selected, $args);
+            if ($items instanceof WP_Error) {
+                return $items;
+            }
         }
 
         $requestedAt = time();
         try {
             $refund = $this->apiClientFor($transaction)->orderRefunds->createForOrderId(
                 $vatlyOrderId,
-                ['items' => [$item]]
+                ['items' => $items]
             );
         } catch (Throwable $e) {
             $refund = $this->refundCreatedDespite($e, $transaction, $vatlyOrderId, $amount, $requestedAt);
@@ -209,10 +213,144 @@ final class RefundService
             'payment_mode'     => $transaction->payment_mode,
             'status'           => $this->toFluentCartStatus($refund),
             'total'            => $amount,
-        ], $transaction);
+        ] + $this->reason($args), $transaction);
 
         // Scalar vendor refund id → FluentCart stamps it on the refund txn it created.
         return (string) ($refund->id ?? '');
+    }
+
+    /**
+     * The admin's selected items, one Vatly refund item each.
+     *
+     * At checkout the plugin sends Vatly one line per FluentCart order item,
+     * in order (see {@see Processor}), so an order item's position among the
+     * order's items is the position of its Vatly line. The match is only
+     * trusted when both sides have the same number of lines and the Vatly
+     * line's productId is the product's `_vatly_product_id`.
+     *
+     * @param iterable<int, object> $lines
+     * @param array<int, int>       $selected Refund amount in cents by FluentCart order item id.
+     * @param array<string, mixed>  $args     Optional: reason.
+     *
+     * @return array<int, array<string, mixed>>|WP_Error
+     */
+    private function itemRefunds(iterable $lines, OrderTransaction $transaction, array $selected, array $args)
+    {
+        if ($selected === []) {
+            return new WP_Error(
+                'vatly_partial_refund_multiline_unsupported',
+                __('To partially refund an order with several items, select the items to refund. You can also refund a specific item from the Vatly dashboard.', 'vatly-for-fluentcart')
+            );
+        }
+
+        $vatlyLines = [];
+        foreach ($lines as $line) {
+            $vatlyLines[] = $line;
+        }
+
+        $orderItems = [];
+        foreach (OrderItem::query()->where('order_id', $transaction->order_id)->orderBy('id')->get() as $orderItem) {
+            $orderItems[] = $orderItem;
+        }
+
+        $unmatched = new WP_Error(
+            'vatly_partial_refund_items_unmatched',
+            __('The selected items could not be matched to the Vatly order. Refund them from the Vatly dashboard.', 'vatly-for-fluentcart')
+        );
+
+        if (count($orderItems) !== count($vatlyLines)) {
+            return $unmatched;
+        }
+
+        $items = [];
+        foreach ($selected as $itemId => $cents) {
+            $position = null;
+            foreach ($orderItems as $index => $orderItem) {
+                if ((int) $orderItem->id === $itemId) {
+                    $position = $index;
+                    break;
+                }
+            }
+
+            if ($position === null) {
+                return $unmatched;
+            }
+
+            $line      = $vatlyLines[$position];
+            $productId = (string) get_post_meta((int) $orderItems[$position]->post_id, '_vatly_product_id', true);
+            if ($productId === '' || (string) ($line->productId ?? '') !== $productId) {
+                return $unmatched;
+            }
+
+            $items[] = $this->refundItem($line, $cents, $transaction, $args);
+        }
+
+        return $items;
+    }
+
+    /**
+     * The items FluentCart's refund screen selected, as refund amounts in
+     * cents by order item id. Rows with no amount left (FluentCart caps the
+     * refund at what was paid) are skipped. Empty for a plain amount refund.
+     *
+     * @param array<string, mixed> $args FluentCart's refund args: is_item_refund, refunded_items.
+     *
+     * @return array<int, int>
+     */
+    private function selectedItemAmounts(array $args): array
+    {
+        $selected = [];
+        if (empty($args['is_item_refund']) || ! is_array($args['refunded_items'] ?? null)) {
+            return $selected;
+        }
+
+        foreach ($args['refunded_items'] as $row) {
+            $itemId = (int) ($row['id'] ?? 0);
+            $cents  = (int) ($row['refund_amount'] ?? 0);
+            if ($cents > 0) {
+                $selected[$itemId] = ($selected[$itemId] ?? 0) + $cents;
+            }
+        }
+
+        return $selected;
+    }
+
+    /**
+     * One entry of the item-level refund request.
+     *
+     * @param array<string, mixed> $args Optional: reason.
+     *
+     * @return array<string, mixed>
+     */
+    private function refundItem(object $line, int $cents, OrderTransaction $transaction, array $args): array
+    {
+        $item = [
+            'itemId' => $line->id,
+            'amount' => [
+                'value'    => number_format($cents / 100, 2, '.', ''),
+                'currency' => $line->total->currency ?? ($transaction->currency ?? null),
+            ],
+        ];
+        if ((string) ($args['reason'] ?? '') !== '') {
+            $item['description'] = $args['reason'];
+        }
+
+        return $item;
+    }
+
+    /**
+     * The admin's refund reason for the refund row; FluentCart keeps the row
+     * we record, so its reason has to come from here.
+     *
+     * @param array<string, mixed> $args
+     *
+     * @return array<string, string>
+     */
+    private function reason(array $args): array
+    {
+        $reason = (string) ($args['reason'] ?? '');
+
+        return $reason !== '' ? ['reason' => $reason] : [];
     }
 
     /**

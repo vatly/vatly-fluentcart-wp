@@ -103,7 +103,7 @@ Refunds issued from the FluentCart admin are routed through Vatly, so the credit
 
 - **Full refunds**: fully supported.
 - **Partial refunds on single-item orders**: supported; the requested amount is refunded against the order's line.
-- **Partial refunds on multi-item orders**: not supported from FluentCart. Splitting a flat amount across lines would make implicit accounting decisions, so the gateway returns a clear error: issue a **full** refund here, or refund a **specific line** from the **Vatly dashboard**.
+- **Partial refunds on multi-item orders**: select the items to refund in FluentCart's refund screen. Each selected item is refunded against its own Vatly order line, for the part of the refund FluentCart assigns to it. A flat amount without selected items is refused, since splitting it across lines would make implicit accounting decisions: refund a specific line from the **Vatly dashboard** instead. A refund that includes shipping is refused on any order, because Vatly never charged the shipping and has no line to refund it against.
 
 Vatly's refund API is asynchronous: the FluentCart refund is recorded with Vatly's initial status (usually `pending`) and moves to `refunded` once Vatly confirms the payout.
 
