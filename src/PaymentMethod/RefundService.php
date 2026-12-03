@@ -7,7 +7,6 @@ namespace Vatly\FluentCart\PaymentMethod;
 use FluentCart\App\Models\OrderTransaction;
 use FluentCart\App\Services\Payments\Refund;
 use Throwable;
-use Vatly\API\Resources\Order;
 use Vatly\API\Types\RefundStatus as VatlyRefundStatus;
 use Vatly\API\VatlyApiClient;
 use Vatly\FluentCart\Plugin;
@@ -159,13 +158,6 @@ final class RefundService
                 'vatly_refund_api_failed',
                 /* translators: %s: error message returned by the Vatly API */
                 sprintf(__('Vatly refund failed: %s', 'vatly-for-fluentcart'), $e->getMessage())
-            );
-        }
-
-        if (! $order instanceof Order) {
-            return new WP_Error(
-                'vatly_refund_api_failed',
-                __('Vatly refund failed: unexpected response while loading the order.', 'vatly-for-fluentcart')
             );
         }
 

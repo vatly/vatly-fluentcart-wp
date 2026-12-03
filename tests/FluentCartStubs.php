@@ -362,6 +362,7 @@ namespace FluentCart\App\Models {
         public ?string $payment_method = null;
         public ?string $payment_mode = null;
         public ?int $subscription_id = null;
+        public ?int $order_id = null;
         // FluentCart 2.2.0 models a refund as an OrderTransaction row with
         // transaction_type = 'refund' (linked to its parent via meta.parent_id),
         // so the refund wrappers/repositories query this type.
@@ -390,6 +391,19 @@ namespace FluentCart\App\Models {
 
         /** @return object relation accessor used by the gateway's receipt-URL/order lookups */
         public ?object $order = null;
+    }
+
+    /** A row of fct_order_items: one product (post_id) on an order. */
+    class OrderItem
+    {
+        public int $id;
+        public ?int $order_id = null;
+        public ?int $post_id = null;
+        public ?int $object_id = null;
+        public ?int $quantity = null;
+
+        /** @return Builder<self> */
+        public static function query(): Builder { return new Builder(); }
     }
 
     class Subscription

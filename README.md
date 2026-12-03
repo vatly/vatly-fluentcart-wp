@@ -107,6 +107,8 @@ Refunds issued from the FluentCart admin are routed through Vatly, so the credit
 
 Vatly's refund API is asynchronous: the FluentCart refund is recorded with Vatly's initial status (usually `pending`) and moves to `refunded` once Vatly confirms the payout.
 
+Refunds issued from the **Vatly dashboard** are recorded in FluentCart when Vatly's `refund.completed` webhook arrives. When the refund names the order lines it refunded, the plugin records them as FluentCart item refunds, so FluentCart credits those items and passes them as `refunded_items` to `fluent_cart/order_refunded` and `fluent_cart/order_partially_refunded`. Plugins that grant access per product can then tell which access to revoke. The items carry the refunded amount only: no units are counted as refunded and no stock is restored, because a partial refund line is an amount, not a number of units. Refunds without lines, or whose lines can't be matched to the order's items, are recorded by amount only, as before.
+
 ### Test and live mode
 
 Each FluentCart transaction freezes its mode (test/live) at checkout. Refunds and any other operation on an existing record use the Vatly API key for **that record's** mode, not the current gateway toggle. So switching the gateway between test and live never makes an old test order's refund hit the live key; new checkouts use the current setting. The mode is exposed per record via `isTestmode()` on the Vatly order / subscription / refund wrappers.
