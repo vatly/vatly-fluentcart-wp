@@ -123,7 +123,7 @@ final class RefundService
             'payment_mode'     => $transaction->payment_mode,
             'status'           => $this->toFluentCartStatus($refund),
             'total'            => $transactionTotal,
-        ], $transaction);
+        ] + $this->reason($args), $transaction);
 
         // Scalar vendor refund id → FluentCart stamps it on the refund txn it created.
         return (string) ($refund->id ?? '');
@@ -168,11 +168,22 @@ final class RefundService
 
         $lines = $order->lines();
 
+        // An item refund from FluentCart's refund screen: the selected items'
+        // amounts, by order item id. Anything above them is shipping, which
+        // Vatly never charged, so there is no line to refund it against.
+        $selected = $this->selectedItemAmounts($args);
+        if (! empty($args['is_item_refund']) && array_sum($selected) !== $amount) {
+            return new WP_Error(
+                'vatly_partial_refund_shipping_unsupported',
+                __('Vatly can refund the selected items, but not shipping. Refund the items without shipping.', 'vatly-for-fluentcart')
+            );
+        }
+
         if (count($lines) === 1) {
             // Exactly one line — safe to attribute the whole partial amount to it.
             $items = [$this->refundItem($this->firstLine($lines), $amount, $transaction, $args)];
         } else {
-            $items = $this->itemRefunds($lines, $transaction, $amount, $args);
+            $items = $this->itemRefunds($lines, $transaction, $selected, $args);
             if ($items instanceof WP_Error) {
                 return $items;
             }
@@ -202,7 +213,7 @@ final class RefundService
             'payment_mode'     => $transaction->payment_mode,
             'status'           => $this->toFluentCartStatus($refund),
             'total'            => $amount,
-        ], $transaction);
+        ] + $this->reason($args), $transaction);
 
         // Scalar vendor refund id → FluentCart stamps it on the refund txn it created.
         return (string) ($refund->id ?? '');
@@ -218,33 +229,17 @@ final class RefundService
      * line's productId is the product's `_vatly_product_id`.
      *
      * @param iterable<int, object> $lines
-     * @param array<string, mixed>  $args  FluentCart's refund args: is_item_refund, refunded_items, reason.
+     * @param array<int, int>       $selected Refund amount in cents by FluentCart order item id.
+     * @param array<string, mixed>  $args     Optional: reason.
      *
      * @return array<int, array<string, mixed>>|WP_Error
      */
-    private function itemRefunds(iterable $lines, OrderTransaction $transaction, int $amount, array $args)
+    private function itemRefunds(iterable $lines, OrderTransaction $transaction, array $selected, array $args)
     {
-        $selected = [];
-        if (! empty($args['is_item_refund']) && is_array($args['refunded_items'] ?? null)) {
-            foreach ($args['refunded_items'] as $row) {
-                $cents = (int) ($row['refund_amount'] ?? 0);
-                if ($cents > 0) {
-                    $selected[(int) ($row['id'] ?? 0)] = ($selected[(int) ($row['id'] ?? 0)] ?? 0) + $cents;
-                }
-            }
-        }
-
         if ($selected === []) {
             return new WP_Error(
                 'vatly_partial_refund_multiline_unsupported',
                 __('To partially refund an order with several items, select the items to refund. You can also refund a specific item from the Vatly dashboard.', 'vatly-for-fluentcart')
-            );
-        }
-
-        if (array_sum($selected) !== $amount) {
-            return new WP_Error(
-                'vatly_partial_refund_shipping_unsupported',
-                __('Vatly can refund the selected items, but not shipping. Refund the items without shipping.', 'vatly-for-fluentcart')
             );
         }
 
@@ -294,6 +289,33 @@ final class RefundService
     }
 
     /**
+     * The items FluentCart's refund screen selected, as refund amounts in
+     * cents by order item id. Rows with no amount left (FluentCart caps the
+     * refund at what was paid) are skipped. Empty for a plain amount refund.
+     *
+     * @param array<string, mixed> $args FluentCart's refund args: is_item_refund, refunded_items.
+     *
+     * @return array<int, int>
+     */
+    private function selectedItemAmounts(array $args): array
+    {
+        $selected = [];
+        if (empty($args['is_item_refund']) || ! is_array($args['refunded_items'] ?? null)) {
+            return $selected;
+        }
+
+        foreach ($args['refunded_items'] as $row) {
+            $itemId = (int) ($row['id'] ?? 0);
+            $cents  = (int) ($row['refund_amount'] ?? 0);
+            if ($cents > 0) {
+                $selected[$itemId] = ($selected[$itemId] ?? 0) + $cents;
+            }
+        }
+
+        return $selected;
+    }
+
+    /**
      * One entry of the item-level refund request.
      *
      * @param array<string, mixed> $args Optional: reason.
@@ -314,6 +336,21 @@ final class RefundService
         }
 
         return $item;
+    }
+
+    /**
+     * The admin's refund reason for the refund row; FluentCart keeps the row
+     * we record, so its reason has to come from here.
+     *
+     * @param array<string, mixed> $args
+     *
+     * @return array<string, string>
+     */
+    private function reason(array $args): array
+    {
+        $reason = (string) ($args['reason'] ?? '');
+
+        return $reason !== '' ? ['reason' => $reason] : [];
     }
 
     /**

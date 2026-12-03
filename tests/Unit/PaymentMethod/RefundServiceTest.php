@@ -111,6 +111,7 @@ class RefundServiceTest extends TestCase
             'payment_mode'     => 'live',
             'status'           => 'pending',
             'total'            => 500,
+            'reason'           => 'Customer changed mind',
         ], Refund::$lastRecorded[0]);
     }
 
@@ -209,11 +210,13 @@ class RefundServiceTest extends TestCase
         $result = $this->serviceWith($orders, $refunds)->refund(
             $this->transaction('order_abc', 2000),
             650,
-            $this->itemRefundArgs([12 => 400, 11 => 250])
+            $this->itemRefundArgs([12 => 400, 11 => 250, 13 => 0])
         );
 
         self::assertSame('refund_items', $result);
         self::assertSame(650, Refund::$lastRecorded[0]['total']);
+        self::assertContains(['method' => 'where', 'column' => 'order_id', 'value' => 70], Builder::$recordedCalls);
+        self::assertContains(['method' => 'orderBy', 'column' => 'id', 'value' => 'asc'], Builder::$recordedCalls);
     }
 
     public function test_multi_line_item_refund_including_shipping_is_refused_without_api_call(): void
@@ -237,6 +240,48 @@ class RefundServiceTest extends TestCase
 
         self::assertInstanceOf(WP_Error::class, $result);
         self::assertSame('vatly_partial_refund_shipping_unsupported', $result->get_error_code());
+    }
+
+    public function test_single_line_item_refund_including_shipping_is_refused_without_api_call(): void
+    {
+        $orders = Mockery::mock(OrderEndpoint::class);
+        $orders->shouldReceive('get')->once()->andReturn($this->orderWithLines([
+            $this->line('order_item_a', 'EUR', 'one_off_product_A'),
+        ]));
+        $refunds = Mockery::mock(OrderRefundEndpoint::class);
+        $refunds->shouldNotReceive('createForOrderId');
+
+        // Shipping only: FluentCart selects no items.
+        $result = $this->serviceWith($orders, $refunds)->refund(
+            $this->transaction('order_abc', 2300),
+            300,
+            $this->itemRefundArgs([])
+        );
+
+        self::assertInstanceOf(WP_Error::class, $result);
+        self::assertSame('vatly_partial_refund_shipping_unsupported', $result->get_error_code());
+    }
+
+    public function test_multi_line_item_refund_is_refused_when_the_order_has_more_items_than_vatly_lines(): void
+    {
+        $this->stageOrderItems([[11, 101], [12, 102], [14, 102]]);
+
+        $orders = Mockery::mock(OrderEndpoint::class);
+        $orders->shouldReceive('get')->once()->andReturn($this->orderWithLines([
+            $this->line('order_item_a', 'EUR', 'one_off_product_A'),
+            $this->line('order_item_b', 'EUR', 'one_off_product_B'),
+        ]));
+        $refunds = Mockery::mock(OrderRefundEndpoint::class);
+        $refunds->shouldNotReceive('createForOrderId');
+
+        $result = $this->serviceWith($orders, $refunds)->refund(
+            $this->transaction('order_abc', 2000),
+            400,
+            $this->itemRefundArgs([12 => 400])
+        );
+
+        self::assertInstanceOf(WP_Error::class, $result);
+        self::assertSame('vatly_partial_refund_items_unmatched', $result->get_error_code());
     }
 
     public function test_multi_line_item_refund_is_refused_when_the_lines_do_not_match_the_items(): void
@@ -464,7 +509,7 @@ class RefundServiceTest extends TestCase
 
         return [
             'reason'         => '',
-            'item_ids'       => array_keys($amountByItemId),
+            'item_ids'       => array_map('intval', array_keys($amountByItemId)),
             'refunded_items' => $rows,
             'is_item_refund' => true,
             'manageStock'    => true,
