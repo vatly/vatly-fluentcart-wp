@@ -16,6 +16,9 @@
  *   POST /v1/orders/{orderId}/refunds        → item-level (partial) refund
  *
  *   POST /__webhook/{event}                  → dev helper: signs & POSTs a webhook
+ *   POST /__dashboard/orders/{id}/refunds    → dev helper: refund order lines as if
+ *                                              from the Vatly dashboard, then deliver
+ *                                              refund.completed with its lines
  *   GET  /__hosted/{checkout_id}             → browser hosted-checkout simulator
  *
  * State lives in /tmp/mock-vatly-state.json (override with the
@@ -190,6 +193,11 @@ final class MockVatly
             return $this->partial_refund($m[1]);
         }
 
+        // Dev helper: a refund issued from the Vatly dashboard.
+        if ($method === 'POST' && preg_match('#^/__dashboard/orders/([^/]+)/refunds$#', $path, $m)) {
+            return $this->dashboard_refund($m[1]);
+        }
+
         // Dev helper for forging webhook deliveries.
         if ($method === 'POST' && preg_match('#^/__webhook/(.+)$#', $path, $m)) {
             return $this->forge_webhook($m[1]);
@@ -274,6 +282,8 @@ final class MockVatly
                 ? (int) $products[0]['trialDays']
                 : null,
             'metadata'            => $body['metadata'] ?? null,
+            // The products as sent, so the paid order gets one line per product.
+            'products'            => is_array($products) ? array_values($products) : [],
             'href'                => self::HOSTED_BASE . '/' . $id,
             'links'               => [
                 // vatly-api-php's Link type requires both href and type.
@@ -416,6 +426,36 @@ final class MockVatly
                 'basePrice'   => ['value' => '19.00', 'currency' => 'EUR'],
                 'subtotal'    => ['value' => '19.00', 'currency' => 'EUR'],
                 'total'       => ['value' => '23.00', 'currency' => 'EUR'],
+                'taxes'       => $this->tax_summary(),
+            ];
+        }
+
+        return $lines;
+    }
+
+    /**
+     * Order lines for a one-off checkout: one per product sent, in order, at
+     * a fixed mock price of €10.00 net per unit.
+     *
+     * @param  array<int, array<string, mixed>> $products
+     * @return array<int, array<string, mixed>>
+     */
+    private function product_lines(string $orderId, array $products): array
+    {
+        $lines = [];
+        foreach ($products as $n => $product) {
+            $quantity = max(1, (int) ($product['quantity'] ?? 1));
+            $net      = number_format(10 * $quantity, 2, '.', '');
+            $lines[]  = [
+                'id'          => 'order_item_' . $orderId . '_' . ($n + 1),
+                'resource'    => 'orderline',
+                'description' => 'Mock ' . (string) ($product['id'] ?? 'product'),
+                'quantity'    => $quantity,
+                'productType' => 'one_off_product',
+                'productId'   => (string) ($product['id'] ?? ''),
+                'basePrice'   => ['value' => '10.00', 'currency' => 'EUR'],
+                'subtotal'    => ['value' => $net, 'currency' => 'EUR'],
+                'total'       => ['value' => number_format((float) $net * 1.21, 2, '.', ''), 'currency' => 'EUR'],
                 'taxes'       => $this->tax_summary(),
             ];
         }
@@ -624,6 +664,73 @@ final class MockVatly
         return $refund;
     }
 
+    /**
+     * A completed refund issued from the Vatly dashboard, which FluentCart
+     * learns about only from the `refund.completed` webhook.
+     *
+     * Body: `{items: [{itemId, amount: {value, currency}}], lineExtra?: {...}}`.
+     * Each refund line carries the refunded order line's id, productType and
+     * productId, as the real API does; a partial line is quantity 1 plus an
+     * amount. `lineExtra` is merged into every refund line, to send fields
+     * or values the plugin doesn't know.
+     *
+     * @return array<string, mixed>
+     */
+    private function dashboard_refund(string $orderId): array
+    {
+        $order = $this->load('orders', $orderId);
+        if (! $order) {
+            http_response_code(404);
+
+            return ['error' => "order {$orderId} not found"];
+        }
+
+        $body      = $this->json_body();
+        $lineExtra = is_array($body['lineExtra'] ?? null) ? $body['lineExtra'] : [];
+        $byId      = array_column($order['lines'] ?? [], null, 'id');
+
+        $lines = [];
+        $net   = 0;
+        foreach ((array) ($body['items'] ?? []) as $n => $item) {
+            $orderLine = $byId[(string) ($item['itemId'] ?? '')] ?? null;
+            if ($orderLine === null) {
+                http_response_code(422);
+
+                return ['error' => 'unknown itemId ' . (string) ($item['itemId'] ?? '')];
+            }
+
+            $value  = (string) ($item['amount']['value'] ?? $orderLine['subtotal']['value']);
+            $cents  = (int) round((float) $value * 100);
+            $net   += $cents;
+            $money  = ['value' => $value, 'currency' => 'EUR'];
+            $lines[] = array_merge([
+                'id'                  => 'refund_item_' . bin2hex(random_bytes(4)) . '_' . ($n + 1),
+                'resource'            => 'refundline',
+                'description'         => 'Refund ' . (string) ($orderLine['description'] ?? ''),
+                'quantity'            => 1,
+                'basePrice'           => $money,
+                'subtotal'            => $money,
+                'total'               => ['value' => number_format($cents * 1.21 / 100, 2, '.', ''), 'currency' => 'EUR'],
+                'taxes'               => $this->tax_summary(),
+                'originalOrderLineId' => $orderLine['id'],
+                'productType'         => $orderLine['productType'] ?? null,
+                'productId'           => $orderLine['productId'] ?? null,
+            ], $lineExtra);
+        }
+
+        $refundId = 'refund_' . bin2hex(random_bytes(6));
+        $refund   = $this->refund_payload($refundId, $orderId, 'refunded', number_format($net / 100, 2, '.', ''));
+        $refund['total']['value'] = number_format($net * 1.21 / 100, 2, '.', '');
+        $refund['lines']          = $lines;
+
+        $this->store('refunds', $refundId, $refund);
+
+        $webhook_url = getenv('VATLY_WEBHOOK_URL') ?: 'http://localhost/wp-admin/admin-ajax.php?action=fluent_cart_vatly_webhook';
+        $delivered   = $this->emit_webhook($webhook_url, 'refund.completed', $refund, 'refund', $refundId);
+
+        return ['refund' => $refund, 'delivered' => $delivered['ok'], 'status' => $delivered['status']];
+    }
+
     // --- Hosted-checkout simulator ---
 
     private function hosted_page(string $checkout_id): void
@@ -648,11 +755,17 @@ final class MockVatly
             // vatly-api-php's OrderPaid event hydrates straight from the signed
             // webhook `object` (it is byte-identical to GET /orders/{id}), so
             // the webhook object must be this full order resource, not a stub.
+            // A one-off checkout's order has one line per product sent, in
+            // order, as Vatly creates it.
+            $extra = ['metadata' => $checkout['metadata'] ?? null];
+            if (empty($checkout['isSubscription']) && ! empty($checkout['products'])) {
+                $extra['lines'] = $this->product_lines($checkout['orderId'], $checkout['products']);
+            }
             $order = $this->order_payload(
                 $checkout['orderId'],
                 (string) $checkout['customerId'],
                 1,
-                ['metadata' => $checkout['metadata'] ?? null]
+                $extra
             );
             $this->store('orders', $checkout['orderId'], $order);
 

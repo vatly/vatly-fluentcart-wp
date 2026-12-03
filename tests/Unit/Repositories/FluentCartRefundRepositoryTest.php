@@ -6,9 +6,14 @@ namespace Vatly\FluentCart\Tests\Unit\Repositories;
 
 use Brain\Monkey\Functions;
 use FluentCart\App\Builder;
+use FluentCart\App\Models\OrderItem;
 use FluentCart\App\Models\OrderTransaction;
 use FluentCart\App\Services\Payments\Refund;
 use Mockery;
+use Vatly\API\Resources\RefundLine;
+use Vatly\API\Resources\RefundLineCollection;
+use Vatly\API\Resources\ResourceFactory;
+use Vatly\API\VatlyApiClient;
 use Vatly\Fluent\Contracts\RefundInterface;
 use Vatly\Fluent\Data\StoreRefundData;
 use Vatly\Fluent\Data\UpdateRefundData;
@@ -138,6 +143,165 @@ class FluentCartRefundRepositoryTest extends TestCase
 
         [$args] = Refund::$lastRecorded;
         self::assertSame(500, $args['total']);
+    }
+
+    public function test_store_records_which_order_item_a_dashboard_refund_was_for(): void
+    {
+        // Two products on one order; Vatly refunded the second one.
+        $this->stageChargeWithItems([[11, 101], [12, 102]]);
+
+        (new FluentCartRefundRepository())->store($this->storeData(1500, [
+            $this->refundLine('refund_item_1', 1500, 'one_off_product_B', 'order_item_b'),
+        ]));
+
+        [$args] = Refund::$lastRecorded;
+        self::assertSame(1500, $args['total']);
+        self::assertSame(7, $args['meta']['parent_id']);
+        self::assertTrue($args['meta']['is_item_refund']);
+        self::assertFalse($args['meta']['manage_stock']);
+        self::assertSame([[
+            'id'               => 12,
+            'refund_qty'       => 0,
+            'restore_quantity' => 0,
+            'restock_type'     => 'no_restock',
+            'refund_amount'    => 1500,
+        ]], $args['meta']['refunded_items']);
+    }
+
+    public function test_store_ignores_fields_and_product_types_it_does_not_know(): void
+    {
+        $this->stageChargeWithItems([[11, 101], [12, 102]]);
+
+        $line = $this->refundLine('refund_item_1', 900, 'one_off_product_A', 'order_item_a', [
+            'productType'  => 'something_new',
+            'brandNewField' => ['nested' => true],
+        ]);
+        (new FluentCartRefundRepository())->store($this->storeData(900, [$line]));
+
+        [$args] = Refund::$lastRecorded;
+        self::assertSame(11, $args['meta']['refunded_items'][0]['id']);
+    }
+
+    public function test_store_stays_amount_only_without_lines_or_when_a_line_does_not_map(): void
+    {
+        // Older payload: no lines.
+        $this->stageChargeWithItems([[11, 101], [12, 102]]);
+        (new FluentCartRefundRepository())->store($this->storeData(1500, null));
+        self::assertArrayNotHasKey('meta', Refund::$lastRecorded[0]);
+
+        // A product this order doesn't have.
+        $this->stageChargeWithItems([[11, 101], [12, 102]]);
+        (new FluentCartRefundRepository())->store($this->storeData(1500, [
+            $this->refundLine('refund_item_1', 1500, 'one_off_product_unknown', 'order_item_x'),
+        ]));
+        self::assertArrayNotHasKey('meta', Refund::$lastRecorded[0]);
+        self::assertSame(1500, Refund::$lastRecorded[0]['total']);
+
+        // Lines that don't add up to the refund's net.
+        $this->stageChargeWithItems([[11, 101], [12, 102]]);
+        (new FluentCartRefundRepository())->store($this->storeData(1500, [
+            $this->refundLine('refund_item_1', 1000, 'one_off_product_B', 'order_item_b'),
+        ]));
+        self::assertArrayNotHasKey('meta', Refund::$lastRecorded[0]);
+    }
+
+    public function test_store_matches_a_product_on_the_order_twice_by_its_vatly_order_line_position(): void
+    {
+        // Product A is on the order twice; the refund is for its second line.
+        $this->stageChargeWithItems([[11, 101], [12, 102], [13, 101]]);
+
+        $vatlyOrder = $this->vatlyOrder('order_9', [
+            ['id' => 'order_item_a1', 'productId' => 'one_off_product_A'],
+            ['id' => 'order_item_b', 'productId' => 'one_off_product_B'],
+            ['id' => 'order_item_a2', 'productId' => 'one_off_product_A'],
+        ]);
+
+        (new FluentCartRefundRepository($this->pluginReturningOrder($vatlyOrder)))->store($this->storeData(700, [
+            $this->refundLine('refund_item_1', 700, 'one_off_product_A', 'order_item_a2'),
+        ]));
+
+        [$args] = Refund::$lastRecorded;
+        self::assertSame(13, $args['meta']['refunded_items'][0]['id']);
+    }
+
+    /**
+     * Stages the charge lookup (id 7, order 70) and the order's items as
+     * [itemId, postId] pairs. Post 101 sells Vatly product A, 102 product B.
+     *
+     * @param array<int, array{0: int, 1: int}> $items
+     */
+    private function stageChargeWithItems(array $items): void
+    {
+        Builder::reset();
+        Refund::$lastRecorded = null;
+
+        $charge           = new OrderTransaction();
+        $charge->id       = 7;
+        $charge->order_id = 70;
+        Builder::$nextResults = [$charge];
+
+        $rows = [];
+        foreach ($items as [$id, $postId]) {
+            $item          = new OrderItem();
+            $item->id      = $id;
+            $item->order_id = 70;
+            $item->post_id = $postId;
+            $rows[]        = $item;
+        }
+        Builder::$nextCollections = [$rows];
+
+        Functions\when('get_post_meta')->alias(static fn ($postId) => [
+            101 => 'one_off_product_A',
+            102 => 'one_off_product_B',
+        ][(int) $postId] ?? '');
+    }
+
+    /**
+     * @param array<int, object>|null $lines
+     */
+    private function storeData(int $net, ?array $lines): StoreRefundData
+    {
+        return new StoreRefundData(
+            vatlyId: 'rfd_lines',
+            customerId: 'cus_1',
+            status: 'refunded',
+            total: $net,
+            currency: 'EUR',
+            originalOrderId: 'order_9',
+            testmode: true,
+            subtotal: $net,
+            lines: $lines === null ? null : ResourceFactory::createCursorResourceCollection(
+                Mockery::mock(VatlyApiClient::class),
+                $lines,
+                RefundLine::class,
+                null,
+                RefundLineCollection::class,
+            ),
+        );
+    }
+
+    /**
+     * A refund line as the API sends it, hydrated by the SDK.
+     *
+     * @param array<string, mixed> $extra
+     */
+    private function refundLine(string $id, int $netCents, string $productId, string $orderLineId, array $extra = []): object
+    {
+        $money = ['currency' => 'EUR', 'value' => number_format($netCents / 100, 2, '.', '')];
+
+        return (object) array_merge([
+            'id'                  => $id,
+            'resource'            => 'refundline',
+            'description'         => 'Refund',
+            'quantity'            => 1,
+            'basePrice'           => $money,
+            'total'               => $money,
+            'subtotal'            => $money,
+            'taxes'               => [],
+            'originalOrderLineId' => $orderLineId,
+            'productType'         => 'one_off_product',
+            'productId'           => $productId,
+        ], $extra);
     }
 
     public function test_list_for_customer_returns_empty_array(): void

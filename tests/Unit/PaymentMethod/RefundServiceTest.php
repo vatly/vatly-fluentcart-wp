@@ -11,6 +11,8 @@ use Vatly\API\Endpoints\OrderEndpoint;
 use Vatly\API\Endpoints\OrderRefundEndpoint;
 use Vatly\API\Resources\Order;
 use Vatly\API\Resources\OrderLineCollection;
+use Vatly\API\Resources\Refund as ApiRefund;
+use Vatly\API\Resources\RefundCollection;
 use Vatly\API\VatlyApiClient;
 use Vatly\Fluent\Vatly;
 use Vatly\FluentCart\Config\VatlyConfig;
@@ -236,11 +238,11 @@ class RefundServiceTest extends TestCase
         $refunds = Mockery::mock(OrderRefundEndpoint::class);
         $refunds->shouldReceive('createFullRefundForOrderId')->once()
             ->andThrow(new \RuntimeException('Curl error: Operation timed out after 10002 milliseconds'));
-        $refunds->shouldReceive('pageForOrderId')->once()->with('order_abc')->andReturn([
+        $refunds->shouldReceive('pageForOrderId')->once()->with('order_abc')->andReturn($this->refundPage([
             $this->listedRefund('refund_old', 'refunded', 2300, '-1 day'),
             $this->listedRefund('refund_other_amount', 'processing', 500, 'now'),
             $this->listedRefund('refund_new', 'processing', 2300, 'now'),
-        ]);
+        ]));
 
         $result = $this->serviceWith(Mockery::mock(OrderEndpoint::class), $refunds)
             ->refund($this->transaction('order_abc', 2300), 0);
@@ -255,10 +257,10 @@ class RefundServiceTest extends TestCase
         $refunds = Mockery::mock(OrderRefundEndpoint::class);
         $refunds->shouldReceive('createFullRefundForOrderId')->once()
             ->andThrow(new \RuntimeException('Operation timed out'));
-        $refunds->shouldReceive('pageForOrderId')->once()->andReturn([
+        $refunds->shouldReceive('pageForOrderId')->once()->andReturn($this->refundPage([
             $this->listedRefund('refund_a', 'processing', 2300, 'now'),
             $this->listedRefund('refund_b', 'processing', 2300, 'now'),
-        ]);
+        ]));
 
         $result = $this->serviceWith(Mockery::mock(OrderEndpoint::class), $refunds)
             ->refund($this->transaction('order_abc', 2300), 0);
@@ -280,14 +282,26 @@ class RefundServiceTest extends TestCase
         self::assertInstanceOf(WP_Error::class, $result);
     }
 
-    private function listedRefund(string $id, string $status, int $netCents, string $createdAt): object
+    private function listedRefund(string $id, string $status, int $netCents, string $createdAt): ApiRefund
     {
-        return (object) [
-            'id'        => $id,
-            'status'    => $status,
-            'createdAt' => gmdate('c', (int) strtotime($createdAt)),
-            'subtotal'  => new \Vatly\API\Types\Money('EUR', number_format($netCents / 100, 2, '.', '')),
-        ];
+        $refund            = $this->refundResource($id, $status);
+        $refund->createdAt = gmdate('c', (int) strtotime($createdAt));
+        $refund->subtotal  = new \Vatly\API\Types\Money('EUR', number_format($netCents / 100, 2, '.', ''));
+
+        return $refund;
+    }
+
+    /**
+     * @param array<int, ApiRefund> $refunds
+     */
+    private function refundPage(array $refunds): RefundCollection
+    {
+        $page = new RefundCollection(Mockery::mock(VatlyApiClient::class), count($refunds), null);
+        foreach ($refunds as $refund) {
+            $page[] = $refund;
+        }
+
+        return $page;
     }
 
     private function transaction(?string $orderId, int $total, string $currency = 'EUR'): OrderTransaction
@@ -303,9 +317,17 @@ class RefundServiceTest extends TestCase
         return $tx;
     }
 
-    private function refundResource(string $id, string $status): object
+    /**
+     * The endpoints are typed to return a real Refund resource (api-php
+     * alpha.42+), so a mock has to hand one back.
+     */
+    private function refundResource(string $id, string $status): ApiRefund
     {
-        return (object) ['id' => $id, 'status' => $status];
+        $refund         = new ApiRefund(Mockery::mock(VatlyApiClient::class));
+        $refund->id     = $id;
+        $refund->status = $status;
+
+        return $refund;
     }
 
     private function line(string $id, ?string $currency): object

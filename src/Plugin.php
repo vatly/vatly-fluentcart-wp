@@ -179,7 +179,7 @@ final class Plugin
             config:           $config,
             subscriptions:    new FluentCartSubscriptionRepository($this),
             orders:           new FluentCartOrderRepository($this),
-            refunds:          new FluentCartRefundRepository(),
+            refunds:          new FluentCartRefundRepository($this),
             webhookCalls:     new WebhookCallRepository(),
             events:           new EventDispatcher(),
             customerBindings: $bindings,

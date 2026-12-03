@@ -5,15 +5,19 @@ declare(strict_types=1);
 namespace Vatly\FluentCart\Repositories;
 
 use FluentCart\App\Helpers\Status;
+use FluentCart\App\Models\OrderItem;
 use FluentCart\App\Models\OrderTransaction;
 use FluentCart\App\Services\Payments\Refund;
 use RuntimeException;
+use Throwable;
+use Vatly\API\Resources\RefundLineCollection;
 use Vatly\API\Types\RefundStatus as VatlyRefundStatus;
 use Vatly\Fluent\Contracts\RefundInterface;
 use Vatly\Fluent\Contracts\RefundRepositoryInterface;
 use Vatly\Fluent\Data\StoreRefundData;
 use Vatly\Fluent\Data\UpdateRefundData;
 use Vatly\FluentCart\Models\FluentCartRefund;
+use Vatly\FluentCart\Plugin;
 
 /**
  * Bridges fluent's RefundRepository contract to FluentCart's refund table.
@@ -34,6 +38,13 @@ use Vatly\FluentCart\Models\FluentCartRefund;
  */
 final class FluentCartRefundRepository implements RefundRepositoryInterface
 {
+    /**
+     * @param Plugin|null $plugin Reads the Vatly order when a refund line has to
+     *                            be matched by position; without it such a
+     *                            refund is recorded amount-only.
+     */
+    public function __construct(private ?Plugin $plugin = null) {}
+
     public function findByVatlyId(string $vatlyId): ?RefundInterface
     {
         $refund = OrderTransaction::query()
@@ -127,16 +138,36 @@ final class FluentCartRefundRepository implements RefundRepositoryInterface
             return null;
         }
 
-        // createOrRecordRefund records the refund against the parent charge
-        // (setting order_id, parent_id meta and the order's refunded total) and
-        // is idempotent on vendor_charge_id, so a redelivered webhook returns
-        // the existing row rather than creating a duplicate.
-        $recorded = Refund::createOrRecordRefund([
+        $refundData = [
             'vendor_charge_id' => $data->vatlyId,
             'payment_method'   => 'vatly',
             'status'           => $status,
             'total'            => $net,
-        ], $parent);
+        ];
+
+        // Say which FluentCart order items the refund was for, so FluentCart
+        // credits those lines and passes them to `fluent_cart/order_refunded`
+        // as `refunded_items`. FluentCart reads them from the row's meta, the
+        // same keys its own item refunds store; passing meta replaces the
+        // default one, so parent_id and reason are carried here too. Without
+        // lines (older payloads) or when a line can't be mapped, the refund
+        // stays amount-only, as before.
+        $refundedItems = $data->lines === null ? [] : $this->refundedItems($data->lines, $parent, $data, $net);
+        if ($refundedItems !== []) {
+            $refundData['meta'] = [
+                'parent_id'      => $parent->id,
+                'reason'         => '',
+                'is_item_refund' => true,
+                'refunded_items' => $refundedItems,
+                'manage_stock'   => false,
+            ];
+        }
+
+        // createOrRecordRefund records the refund against the parent charge
+        // (setting order_id, parent_id meta and the order's refunded total) and
+        // is idempotent on vendor_charge_id, so a redelivered webhook returns
+        // the existing row rather than creating a duplicate.
+        $recorded = Refund::createOrRecordRefund($refundData, $parent);
 
         if (is_wp_error($recorded) && $recorded->get_error_code() === 'refund_lock_timeout') {
             // Another refund held the order: fail the webhook so Vatly
@@ -221,6 +252,149 @@ final class FluentCartRefundRepository implements RefundRepositoryInterface
         $row->fill($dirty)->save();
 
         return new FluentCartRefund($row);
+    }
+
+    /**
+     * Map the Vatly refund's lines to the FluentCart order items they refund,
+     * in the shape FluentCart's own item refunds store as `refunded_items`.
+     *
+     * At checkout the plugin sends Vatly one line per FluentCart order item,
+     * in order, with the product's `_vatly_product_id` (see
+     * {@see \Vatly\FluentCart\PaymentMethod\Processor}). So a refund line's
+     * `productId` names the order item whose product carries that id. When an
+     * order has the product twice, the line's `originalOrderLineId` is looked
+     * up in the Vatly order's lines and its position picks the order item. An
+     * order with a single item takes every line.
+     *
+     * A refund line's quantity is not a number of refunded units (a partial
+     * refund line is quantity 1 plus an amount), so the items carry money
+     * only: no refunded units and no restock. `productType` is not read, so
+     * new product types need nothing here.
+     *
+     * Returns [] (record the refund amount-only, as before) unless every line
+     * with an amount maps to an item and the lines add up to the refund's net.
+     *
+     * @return array<int, array<string, int|string>>
+     */
+    private function refundedItems(RefundLineCollection $lines, OrderTransaction $parent, StoreRefundData $data, int $net): array
+    {
+        $orderItems = [];
+        foreach (OrderItem::query()->where('order_id', $parent->order_id)->orderBy('id')->get() as $orderItem) {
+            $orderItems[] = $orderItem;
+        }
+
+        if ($orderItems === []) {
+            return [];
+        }
+
+        $amounts = [];
+        $vatlyOrderLineIds = null;
+        foreach ($lines as $line) {
+            $amount = isset($line->subtotal) ? $line->subtotal->toCents() : 0;
+            if ($amount === 0) {
+                continue;
+            }
+
+            $item = $amount > 0 ? $this->orderItemForLine($line, $orderItems, $data, $vatlyOrderLineIds) : null;
+            if ($item === null) {
+                error_log(sprintf(
+                    '[vatly-for-fluentcart] refund %s: line %s could not be matched to an order item; recording the refund without items.',
+                    $data->vatlyId,
+                    (string) ($line->id ?? ''),
+                ));
+
+                return [];
+            }
+
+            $amounts[(int) $item->id] = ($amounts[(int) $item->id] ?? 0) + $amount;
+        }
+
+        if ($amounts === [] || array_sum($amounts) !== $net) {
+            return [];
+        }
+
+        $refundedItems = [];
+        foreach ($amounts as $itemId => $amount) {
+            $refundedItems[] = [
+                'id'               => $itemId,
+                'refund_qty'       => 0,
+                'restore_quantity' => 0,
+                'restock_type'     => 'no_restock',
+                'refund_amount'    => $amount,
+            ];
+        }
+
+        return $refundedItems;
+    }
+
+    /**
+     * @param array<int, OrderItem> $orderItems        The order's items, in checkout order.
+     * @param array<int, string>|null $vatlyOrderLineIds The Vatly order's line ids, fetched once when needed.
+     */
+    private function orderItemForLine(object $line, array $orderItems, StoreRefundData $data, ?array &$vatlyOrderLineIds): ?OrderItem
+    {
+        if (count($orderItems) === 1) {
+            return $orderItems[0];
+        }
+
+        $productId = (string) ($line->productId ?? '');
+        if ($productId === '') {
+            return null;
+        }
+
+        $candidates = array_values(array_filter(
+            $orderItems,
+            static fn (OrderItem $item): bool => (string) get_post_meta((int) $item->post_id, '_vatly_product_id', true) === $productId,
+        ));
+
+        if (count($candidates) <= 1) {
+            return $candidates[0] ?? null;
+        }
+
+        // The product is on the order more than once: the line's position in
+        // the Vatly order is the position of the item it was sent for.
+        $vatlyOrderLineIds ??= $this->vatlyOrderLineIds($data);
+        $position = array_search((string) ($line->originalOrderLineId ?? ''), $vatlyOrderLineIds, true);
+        if ($position === false || count($vatlyOrderLineIds) !== count($orderItems)) {
+            return null;
+        }
+
+        $item = $orderItems[$position];
+
+        return in_array($item, $candidates, true) ? $item : null;
+    }
+
+    /**
+     * The line ids of the refunded Vatly order, in order, or [] when the order
+     * can't be read.
+     *
+     * @return array<int, string>
+     */
+    private function vatlyOrderLineIds(StoreRefundData $data): array
+    {
+        if ($this->plugin === null) {
+            return [];
+        }
+
+        try {
+            $order = $this->plugin->vatlyForTestmode($data->testmode)->getOrder()->execute($data->originalOrderId);
+        } catch (Throwable $e) {
+            error_log(sprintf(
+                '[vatly-for-fluentcart] refund %s: could not load Vatly order %s to match its lines: %s',
+                $data->vatlyId,
+                $data->originalOrderId,
+                $e->getMessage(),
+            ));
+
+            return [];
+        }
+
+        $ids = [];
+        foreach ($order->lines() as $orderLine) {
+            $ids[] = (string) $orderLine->id;
+        }
+
+        return $ids;
     }
 
     /**

@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "dbd617b9d8ddf8f5975885187ed8f4a7",
+    "content-hash": "09f208283b26b5531781828ec4edf5bf",
     "packages": [
         {
             "name": "composer/ca-bundle",
@@ -81,16 +81,16 @@
         },
         {
             "name": "vatly/vatly-api-php",
-            "version": "v0.1.0-alpha.37",
+            "version": "v0.1.0-alpha.43",
             "source": {
                 "type": "git",
                 "url": "https://github.com/vatly/vatly-api-php.git",
-                "reference": "700f646325b15e4e574e70948499c5523ceac9ed"
+                "reference": "44fdc17bb407feb2ee4d86c9b8cba68a9636711f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/vatly/vatly-api-php/zipball/700f646325b15e4e574e70948499c5523ceac9ed",
-                "reference": "700f646325b15e4e574e70948499c5523ceac9ed",
+                "url": "https://api.github.com/repos/vatly/vatly-api-php/zipball/44fdc17bb407feb2ee4d86c9b8cba68a9636711f",
+                "reference": "44fdc17bb407feb2ee4d86c9b8cba68a9636711f",
                 "shasum": ""
             },
             "require": {
@@ -144,28 +144,28 @@
             ],
             "support": {
                 "issues": "https://github.com/vatly/vatly-api-php/issues",
-                "source": "https://github.com/vatly/vatly-api-php/tree/v0.1.0-alpha.37"
+                "source": "https://github.com/vatly/vatly-api-php/tree/v0.1.0-alpha.43"
             },
-            "time": "2026-11-25T09:23:45+00:00",
-            "published-time": "2026-11-25T09:23:57+00:00"
+            "time": "2026-12-03T22:26:01+00:00",
+            "published-time": "2026-12-03T22:26:08+00:00"
         },
         {
             "name": "vatly/vatly-fluent-php",
-            "version": "v0.8.0-alpha.34",
+            "version": "v0.8.0-alpha.40",
             "source": {
                 "type": "git",
                 "url": "https://github.com/vatly/vatly-fluent-php.git",
-                "reference": "ca2c3cb1a691871ab5e06d056392c431ea8b2d6c"
+                "reference": "c91c497cc835accabd849e74b44e21ee8e457d58"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/vatly/vatly-fluent-php/zipball/ca2c3cb1a691871ab5e06d056392c431ea8b2d6c",
-                "reference": "ca2c3cb1a691871ab5e06d056392c431ea8b2d6c",
+                "url": "https://api.github.com/repos/vatly/vatly-fluent-php/zipball/c91c497cc835accabd849e74b44e21ee8e457d58",
+                "reference": "c91c497cc835accabd849e74b44e21ee8e457d58",
                 "shasum": ""
             },
             "require": {
                 "php": "^8.1",
-                "vatly/vatly-api-php": "^0.1.0-alpha.37"
+                "vatly/vatly-api-php": "^0.1.0-alpha.43"
             },
             "require-dev": {
                 "mockery/mockery": "^1.6",
@@ -200,10 +200,10 @@
             ],
             "support": {
                 "issues": "https://github.com/vatly/vatly-fluent-php/issues",
-                "source": "https://github.com/vatly/vatly-fluent-php/tree/v0.8.0-alpha.34"
+                "source": "https://github.com/vatly/vatly-fluent-php/tree/v0.8.0-alpha.40"
             },
-            "time": "2026-11-25T09:31:44+00:00",
-            "published-time": "2026-11-25T09:34:27+00:00"
+            "time": "2026-12-03T22:41:14+00:00",
+            "published-time": "2026-12-03T22:41:26+00:00"
         }
     ],
     "packages-dev": [

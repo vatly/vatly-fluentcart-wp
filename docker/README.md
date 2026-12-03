@@ -75,7 +75,17 @@ curl -s -X POST http://localhost:8081/__webhook/subscription.canceled_with_grace
 curl -s -X POST http://localhost:8081/__webhook/refund.completed \
   -H 'Content-Type: application/json' \
   -d '{"entityId":"refund_test","object":{"customerId":"customer_test","orderId":"order_test"}}'
+
+# A refund issued from the Vatly dashboard: refunds the order's second line
+# and delivers refund.completed with refund lines. `lineExtra` is merged into
+# every refund line, to check the plugin ignores fields it doesn't know.
+curl -s -X POST http://localhost:8081/__dashboard/orders/order_test/refunds \
+  -H 'Content-Type: application/json' \
+  -d '{"items":[{"itemId":"order_item_order_test_2","amount":{"value":"10.00","currency":"EUR"}}],"lineExtra":{"futureField":true}}'
 ```
+
+A one-off checkout's paid order gets one line per product the gateway sent,
+at €10.00 net per unit, with ids `order_item_{orderId}_{n}`.
 
 The mock signs every delivery with the secret
 `mock-secret-for-dev-only-do-not-use-in-prod`, the same secret `setup.sh` writes
