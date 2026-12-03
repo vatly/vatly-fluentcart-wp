@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "00cd85c695a42f81176091130739b0b5",
+    "content-hash": "09f208283b26b5531781828ec4edf5bf",
     "packages": [
         {
             "name": "composer/ca-bundle",
@@ -81,16 +81,16 @@
         },
         {
             "name": "vatly/vatly-api-php",
-            "version": "dev-refund-line-products",
+            "version": "v0.1.0-alpha.43",
             "source": {
                 "type": "git",
                 "url": "https://github.com/vatly/vatly-api-php.git",
-                "reference": "a7dbe89672dfbfb3b2186b96b14cdceb7a2fcef0"
+                "reference": "44fdc17bb407feb2ee4d86c9b8cba68a9636711f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/vatly/vatly-api-php/zipball/a7dbe89672dfbfb3b2186b96b14cdceb7a2fcef0",
-                "reference": "a7dbe89672dfbfb3b2186b96b14cdceb7a2fcef0",
+                "url": "https://api.github.com/repos/vatly/vatly-api-php/zipball/44fdc17bb407feb2ee4d86c9b8cba68a9636711f",
+                "reference": "44fdc17bb407feb2ee4d86c9b8cba68a9636711f",
                 "shasum": ""
             },
             "require": {
@@ -115,22 +115,7 @@
                     "Vatly\\": "src"
                 }
             },
-            "autoload-dev": {
-                "psr-4": {
-                    "Vatly\\Tests\\": "tests"
-                }
-            },
-            "scripts": {
-                "test": [
-                    "vendor/bin/phpunit tests"
-                ],
-                "format": [
-                    "vendor/bin/php-cs-fixer fix --allow-risky=yes"
-                ],
-                "phpstan": [
-                    "vendor/bin/phpstan analyse src tests"
-                ]
-            },
+            "notification-url": "https://packagist.org/downloads/",
             "license": [
                 "MIT"
             ],
@@ -145,36 +130,37 @@
             "homepage": "https://www.vatly.com",
             "keywords": [
                 "Apple Pay",
-                "PayPal",
                 "ai",
                 "billing",
                 "creditcard",
-                "iDEAL",
+                "ideal",
                 "merchant-of-record",
                 "payments",
+                "paypal",
                 "php",
                 "vat",
                 "vatly",
                 "vatly-api-php"
             ],
             "support": {
-                "source": "https://github.com/vatly/vatly-api-php/tree/refund-line-products",
-                "issues": "https://github.com/vatly/vatly-api-php/issues"
+                "issues": "https://github.com/vatly/vatly-api-php/issues",
+                "source": "https://github.com/vatly/vatly-api-php/tree/v0.1.0-alpha.43"
             },
-            "time": "2026-12-03T22:14:16+00:00"
+            "time": "2026-12-03T22:26:01+00:00",
+            "published-time": "2026-12-03T22:26:08+00:00"
         },
         {
             "name": "vatly/vatly-fluent-php",
-            "version": "dev-refund-line-products",
+            "version": "v0.8.0-alpha.40",
             "source": {
                 "type": "git",
                 "url": "https://github.com/vatly/vatly-fluent-php.git",
-                "reference": "826f7c3b0b7d49ae15785f24912e5efac6394e05"
+                "reference": "c91c497cc835accabd849e74b44e21ee8e457d58"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/vatly/vatly-fluent-php/zipball/826f7c3b0b7d49ae15785f24912e5efac6394e05",
-                "reference": "826f7c3b0b7d49ae15785f24912e5efac6394e05",
+                "url": "https://api.github.com/repos/vatly/vatly-fluent-php/zipball/c91c497cc835accabd849e74b44e21ee8e457d58",
+                "reference": "c91c497cc835accabd849e74b44e21ee8e457d58",
                 "shasum": ""
             },
             "require": {
@@ -192,22 +178,7 @@
                     "Vatly\\Fluent\\": "src/"
                 }
             },
-            "autoload-dev": {
-                "psr-4": {
-                    "Vatly\\Fluent\\Tests\\": "tests/"
-                }
-            },
-            "scripts": {
-                "test": [
-                    "vendor/bin/phpunit"
-                ],
-                "analyse": [
-                    "vendor/bin/phpstan analyse --memory-limit=512M"
-                ],
-                "analyze": [
-                    "@analyse"
-                ]
-            },
+            "notification-url": "https://packagist.org/downloads/",
             "license": [
                 "MIT"
             ],
@@ -228,10 +199,11 @@
                 "vatly"
             ],
             "support": {
-                "source": "https://github.com/vatly/vatly-fluent-php/tree/refund-line-products",
-                "issues": "https://github.com/vatly/vatly-fluent-php/issues"
+                "issues": "https://github.com/vatly/vatly-fluent-php/issues",
+                "source": "https://github.com/vatly/vatly-fluent-php/tree/v0.8.0-alpha.40"
             },
-            "time": "2026-12-03T22:26:42+00:00"
+            "time": "2026-12-03T22:41:14+00:00",
+            "published-time": "2026-12-03T22:41:26+00:00"
         }
     ],
     "packages-dev": [
@@ -3157,25 +3129,9 @@
             "time": "2025-08-10T05:13:49+00:00"
         }
     ],
-    "aliases": [
-        {
-            "package": "vatly/vatly-api-php",
-            "version": "dev-refund-line-products",
-            "alias": "0.1.0-alpha.43",
-            "alias_normalized": "0.1.0.0-alpha43"
-        },
-        {
-            "package": "vatly/vatly-fluent-php",
-            "version": "dev-refund-line-products",
-            "alias": "0.8.0-alpha.40",
-            "alias_normalized": "0.8.0.0-alpha40"
-        }
-    ],
+    "aliases": [],
     "minimum-stability": "dev",
-    "stability-flags": {
-        "vatly/vatly-api-php": 20,
-        "vatly/vatly-fluent-php": 20
-    },
+    "stability-flags": {},
     "prefer-stable": true,
     "prefer-lowest": false,
     "platform": {
