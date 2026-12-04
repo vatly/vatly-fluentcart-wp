@@ -249,17 +249,16 @@ class FluentCartSubscriptionRepositoryTest extends TestCase
         $this->assertHookExpectations();
     }
 
-    public function test_store_activates_the_checkout_subscription_once(): void
+    public function test_store_returns_the_linked_subscription_without_activating_it(): void
     {
+        // Vatly subscriptions carry no checkout metadata, so subscription.started
+        // can't name the FluentCart row: the initial order.paid links it. store()
+        // only returns the row that order.paid already linked.
         $row = new Subscription();
         $row->id = 55;
         $row->status = 'pending';
-        $row->current_payment_method = 'vatly';
+        $row->vendor_subscription_id = 'subscription_abc';
 
-        $plugin = $this->pluginReturningSubscription($this->vatlySubscription('subscription_abc', [
-            'metadata'      => (object) ['fluentcart_subscription_id' => '55'],
-            'nextRenewalAt' => '2026-12-19T10:00:00+00:00',
-        ]));
         $data = new \Vatly\Fluent\Data\StoreSubscriptionData(
             vatlyId: 'subscription_abc',
             customerId: 'customer_1',
@@ -270,22 +269,13 @@ class FluentCartSubscriptionRepositoryTest extends TestCase
         );
 
         \FluentCart\App\Builder::$nextResults = [$row];
-        (new FluentCartSubscriptionRepository($plugin))->store($data);
+        $result = (new FluentCartSubscriptionRepository($this->plugin()))->store($data);
 
-        self::assertSame('active', $row->status);
-        self::assertSame('subscription_abc', $row->vendor_subscription_id);
-        self::assertSame('2026-12-19 10:00:00', $row->next_billing_date);
-        self::assertCount(1, SubscriptionService::$synced, 'through FluentCart, so its status hooks fire');
-        self::assertCount(1, SubscriptionActivated::$dispatched);
-
-        // A late re-delivery neither announces it again nor revives a
-        // subscription canceled in the meantime.
-        $row->status = 'canceled';
-        \FluentCart\App\Builder::$nextResults = [$row];
-        (new FluentCartSubscriptionRepository($plugin))->store($data);
-
-        self::assertSame('canceled', $row->status);
-        self::assertCount(1, SubscriptionActivated::$dispatched);
+        self::assertInstanceOf(FluentCartSubscription::class, $result);
+        self::assertSame($row, $result->subscription);
+        self::assertSame('pending', $row->status);
+        self::assertSame([], SubscriptionService::$synced);
+        self::assertSame([], SubscriptionActivated::$dispatched);
     }
 
     private function pluginReturningSubscription(\Vatly\API\Resources\Subscription $subscription): Plugin

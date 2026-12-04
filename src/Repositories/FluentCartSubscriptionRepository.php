@@ -20,11 +20,11 @@ use Vatly\FluentCart\PaymentMethod\VatlySubscriptions;
 /**
  * Bridges fluent's SubscriptionRepository contract to FluentCart's data layer.
  *
- * On first observation of a Vatly subscription (webhook flow inside
- * {@see \Vatly\Fluent\Webhooks\Reactions\SyncSubscriptionOnStarted}), looks
- * up the FluentCart subscription created at checkout via the metadata we
- * stamped (`fluentcart_subscription_id`) and back-fills the vendor IDs +
- * activates it.
+ * The FluentCart subscription created at checkout is linked to its Vatly
+ * subscription and activated by the initial order.paid (see
+ * {@see FluentCartOrderRepository}), because only the order names both sides:
+ * Vatly subscriptions carry no checkout metadata. {@see self::activate()} does
+ * the linking.
  *
  * Every write goes through FluentCart's
  * `SubscriptionService::syncSubscriptionStates()`, the method FluentCart's own
@@ -56,33 +56,17 @@ final class FluentCartSubscriptionRepository implements SubscriptionRepositoryIn
 
     public function store(StoreSubscriptionData $data): SubscriptionInterface
     {
-        $vatlySubscription = $this->fetchVatlySubscription($data->vatlyId);
-        $fluentCartSubId   = $this->subscriptionIdFromMetadata($vatlySubscription);
-
-        if ($fluentCartSubId === null) {
-            // The usual case: the initial order.paid links and activates it,
-            // whichever of the two webhooks arrives first.
-            return $this->findByVatlyId($data->vatlyId) ?? $this->orphanWrapper($data);
-        }
-
-        $subscription = Subscription::query()->find($fluentCartSubId);
-        if (! $subscription) {
-            error_log(sprintf(
-                '[vatly-for-fluentcart] subscription.started %s: FluentCart subscription %d not found',
-                $data->vatlyId,
-                $fluentCartSubId,
-            ));
-            return $this->orphanWrapper($data);
-        }
-
-        return new FluentCartSubscription($this->activate($subscription, $data->vatlyId, $vatlySubscription));
+        // The initial order.paid links and activates the subscription,
+        // whichever of the two webhooks arrives first: return that row once it
+        // exists, a detached wrapper until then.
+        return $this->findByVatlyId($data->vatlyId) ?? $this->orphanWrapper($data);
     }
 
     /**
      * Link a FluentCart subscription to its Vatly subscription and activate it.
      *
      * Vatly doesn't copy checkout metadata onto the subscription, so store()
-     * usually can't name the FluentCart row. The initial paid order can: its
+     * can't name the FluentCart row. The initial paid order can: its
      * metadata names the FluentCart subscription and its line links the Vatly
      * one. {@see FluentCartOrderRepository} calls this from there.
      *
@@ -209,9 +193,8 @@ final class FluentCartSubscriptionRepository implements SubscriptionRepositoryIn
     }
 
     /**
-     * Fetch the Vatly subscription resource. store() needs it both to read the
-     * `fluentcart_subscription_id` we stamped in metadata and to back-fill the
-     * billing schedule onto the FluentCart row.
+     * Fetch the Vatly subscription resource, to back-fill its billing
+     * schedule onto the FluentCart row.
      */
     private function fetchVatlySubscription(string $vatlySubscriptionId, ?bool $testmode = null): ?object
     {
@@ -223,21 +206,6 @@ final class FluentCartSubscriptionRepository implements SubscriptionRepositoryIn
             error_log('[vatly-for-fluentcart] failed to fetch Vatly subscription: ' . $e->getMessage());
             return null;
         }
-    }
-
-    private function subscriptionIdFromMetadata(?object $vatlySubscription): ?int
-    {
-        if ($vatlySubscription === null) {
-            return null;
-        }
-
-        $metadata = is_array($vatlySubscription->metadata ?? null)
-            ? $vatlySubscription->metadata
-            : (array) ($vatlySubscription->metadata ?? []);
-
-        return isset($metadata['fluentcart_subscription_id'])
-            ? (int) $metadata['fluentcart_subscription_id']
-            : null;
     }
 
     /**

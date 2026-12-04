@@ -193,6 +193,20 @@ final class MockVatly
             return $this->partial_refund($m[1]);
         }
 
+        // Dev helper: send order.paid before linking its subscription (see hosted_page()).
+        if ($method === 'POST' && $path === '/__mock/late-subscription-link') {
+            $on = ! empty($this->json_body()['on']);
+            $this->store('settings', 'lateSubscriptionLink', ['on' => $on]);
+
+            return ['lateSubscriptionLink' => $on];
+        }
+
+        // Dev helper: link a late order's subscription and redeliver order.paid,
+        // as Vatly retries a webhook that failed.
+        if ($method === 'POST' && preg_match('#^/__dashboard/orders/([^/]+)/link-subscription$#', $path, $m)) {
+            return $this->link_subscription($m[1]);
+        }
+
         // Dev helper: a refund issued from the Vatly dashboard.
         if ($method === 'POST' && preg_match('#^/__dashboard/orders/([^/]+)/refunds$#', $path, $m)) {
             return $this->dashboard_refund($m[1]);
@@ -510,10 +524,9 @@ final class MockVatly
      * populated: testmode, basePrice/Money, billingAddress/Address, interval,
      * status, startedAt, and a `customer` link — SubscriptionLinks requires it).
      *
-     * @param  array<string, mixed>|null $metadata
      * @return array<string, mixed>
      */
-    private function subscription_payload(string $id, string $customerId, string $planId, $metadata = null, ?int $trialDays = null): array
+    private function subscription_payload(string $id, string $customerId, string $planId, ?int $trialDays = null): array
     {
         $now = time();
 
@@ -553,10 +566,11 @@ final class MockVatly
             'nextRenewalAt'      => $nextRenewal,
             'trialUntil'         => $trialUntil,
             'mandate'            => ['method' => 'creditcard', 'maskedIdentifier' => '4242'],
+            // Like the real API, a subscription carries no metadata: checkout
+            // metadata stays on the order.
             'links'              => [
                 'customer' => ['href' => self::HOSTED_BASE . '/portal/' . $id, 'type' => 'text/html'],
             ],
-            'metadata'           => $metadata,
         ];
     }
 
@@ -662,6 +676,31 @@ final class MockVatly
         $this->store('refunds', $refundId, $refund);
 
         return $refund;
+    }
+
+    /** @return array<string, mixed> */
+    private function link_subscription(string $orderId): array
+    {
+        $order   = $this->load('orders', $orderId);
+        $pending = $this->load('pendingSubscriptionLinks', $orderId);
+        if (! $order || ! $pending) {
+            http_response_code(404);
+
+            return ['error' => "order {$orderId} has no subscription waiting to be linked"];
+        }
+
+        $order['lines'][0]['relatedResources'] = ['subscriptionId' => $pending['subscriptionId']];
+        $this->store('orders', $orderId, $order);
+        $this->withStateLock(function () use ($orderId): void {
+            $state = $this->state();
+            unset($state['pendingSubscriptionLinks'][$orderId]);
+            $this->writeStateAtomically($state);
+        });
+
+        $webhook_url = getenv('VATLY_WEBHOOK_URL') ?: 'http://localhost/wp-admin/admin-ajax.php?action=fluent_cart_vatly_webhook';
+        $delivered   = $this->emit_webhook($webhook_url, 'order.paid', $order, 'order', $orderId);
+
+        return ['delivered' => $delivered['ok'], 'status' => $delivered['status']];
     }
 
     /**
@@ -781,10 +820,24 @@ final class MockVatly
                     $sub_id,
                     (string) $checkout['customerId'],
                     (string) $checkout['planId'],
-                    $checkout['metadata'] ?? null,
                     isset($checkout['trialDays']) ? (int) $checkout['trialDays'] : null
                 );
                 $this->store('subscriptions', $sub_id, $subscription);
+
+                // The order's plan line links the subscription, as the real
+                // API does. With the late-link switch on, the link stays null
+                // until POST /__dashboard/orders/{id}/link-subscription, to
+                // simulate Vatly sending order.paid before it linked the line.
+                $late = ! empty($this->state()['settings']['lateSubscriptionLink']['on']);
+                $order['lines'] = [array_merge($order['lines'][0], [
+                    'productType'      => 'subscription_plan',
+                    'productId'        => (string) $checkout['planId'],
+                    'relatedResources' => ['subscriptionId' => $late ? null : $sub_id],
+                ])];
+                $this->store('orders', $checkout['orderId'], $order);
+                if ($late) {
+                    $this->store('pendingSubscriptionLinks', $checkout['orderId'], ['subscriptionId' => $sub_id]);
+                }
 
                 $this->emit_webhook($webhook_url, 'subscription.started', $subscription, 'subscription', $sub_id);
             }
