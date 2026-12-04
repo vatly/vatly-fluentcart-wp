@@ -297,6 +297,61 @@ class FluentCartOrderRepositoryTest extends TestCase
         self::assertCount(1, \FluentCart\App\Events\Subscription\SubscriptionActivated::$dispatched);
     }
 
+    public function test_a_subscription_link_that_arrives_late_is_made_on_redelivery(): void
+    {
+        // Vatly sends order.paid before it has linked the order line to the new
+        // subscription. The payment is confirmed, but the webhook fails so Vatly
+        // redelivers it.
+        $checkout = new OrderTransaction();
+        $checkout->id = 5;
+        $checkout->status = 'pending';
+        $subscription = $this->subscription(12, 'intended');
+        Builder::$nextResults = [$checkout, $subscription];
+
+        $unlinked = $this->vatlyOrder('order_signup_2', [['id' => 'orderline_1', 'productType' => 'subscription_plan', 'relatedResources' => ['subscriptionId' => null]]]);
+        $metadata = ['fluentcart_transaction_id' => '5', 'fluentcart_subscription_id' => '12'];
+
+        try {
+            (new FluentCartOrderRepository($this->pluginReturningOrder($unlinked)))->store(new StoreOrderData(
+                vatlyId: 'order_signup_2', customerId: 'customer_1', status: 'paid', total: 2420,
+                currency: 'EUR', testmode: false, metadata: $metadata, lines: [],
+            ));
+            self::fail('order.paid must fail while the subscription link is missing');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('Vatly will retry', $e->getMessage());
+        }
+
+        self::assertSame('succeeded', $checkout->status, 'the payment is confirmed on the first delivery');
+        self::assertSame('intended', $subscription->status);
+        self::assertSame([], \FluentCart\App\Events\Subscription\SubscriptionActivated::$dispatched);
+
+        // The redelivery finds the confirmed payment and goes to update(); by now
+        // the order's line links the subscription.
+        $linked = $this->vatlyOrder('order_signup_2', [['id' => 'orderline_1', 'productType' => 'subscription_plan', 'relatedResources' => ['subscriptionId' => 'subscription_C']]]);
+        $plugin = $this->pluginReturningOrder($linked, $this->vatlySubscription('subscription_C', [
+            'customerId'    => 'customer_1',
+            'nextRenewalAt' => '2026-12-19T10:24:16+00:00',
+        ]));
+        $checkout->vendor_charge_id = 'order_signup_2';
+        $repository = new FluentCartOrderRepository($plugin);
+        $update = new UpdateOrderData(status: 'paid', metadata: $metadata);
+
+        Builder::$nextResults = [$subscription];
+        $repository->update(new FluentCartOrder($checkout), $update);
+
+        self::assertSame('active', $subscription->status);
+        self::assertSame('subscription_C', $subscription->vendor_subscription_id);
+        self::assertCount(1, \FluentCart\App\Events\Subscription\SubscriptionActivated::$dispatched);
+
+        // A later redelivery, after the subscription was canceled, changes nothing.
+        $subscription->status = 'canceled';
+        Builder::$nextResults = [$subscription];
+        $repository->update(new FluentCartOrder($checkout), $update);
+
+        self::assertSame('canceled', $subscription->status);
+        self::assertCount(1, \FluentCart\App\Events\Subscription\SubscriptionActivated::$dispatched);
+    }
+
     public function test_a_failed_payment_never_confirms_or_records_a_payment(): void
     {
         // order.payment_failed for an order with no local row reaches store()

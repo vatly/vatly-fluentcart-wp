@@ -170,6 +170,19 @@ final class FluentCartOrderRepository implements OrderRepositoryInterface
             $transaction->fill(['status' => 'canceled'])->save();
         }
 
+        // A redelivered initial order.paid whose first delivery confirmed the
+        // payment but couldn't link the subscription yet (see
+        // activateCheckoutSubscription()): link it now.
+        if ($data->status === OrderStatus::STATUS_PAID && (string) $transaction->vendor_charge_id !== '') {
+            $this->activateCheckoutSubscription(
+                (string) $transaction->vendor_charge_id,
+                is_array($data->metadata) ? $data->metadata : [],
+                [],
+                ($transaction->payment_mode ?? null) === 'test',
+                onlyWhenUnlinked: true,
+            );
+        }
+
         return $order;
     }
 
@@ -228,7 +241,7 @@ final class FluentCartOrderRepository implements OrderRepositoryInterface
 
         (new StatusHelper($transaction->order))->syncOrderStatuses($transaction);
 
-        $this->activateCheckoutSubscription($data);
+        $this->activateCheckoutSubscription($data->vatlyId, is_array($data->metadata) ? $data->metadata : [], $data->lines, $data->testmode);
 
         // Reload so subsequent findByVatlyId hits the update branch.
         $transaction->refresh();
@@ -345,38 +358,62 @@ final class FluentCartOrderRepository implements OrderRepositoryInterface
     /**
      * A subscription checkout's paid order names both sides: its metadata the
      * FluentCart subscription, its line (`relatedResources.subscriptionId`)
-     * the Vatly one. Link and activate it here, because the Vatly subscription
-     * carries no checkout metadata.
+     * the Vatly one. Link and activate it here: the Vatly subscription
+     * carries no checkout metadata, so `subscription.started` can't.
+     *
+     * Vatly fills the line link once it has created the subscription, which
+     * can be after it sends order.paid. When neither the webhook nor a fresh
+     * GET of the order has it yet, throw: the webhook fails and Vatly
+     * redelivers it, and the redelivery (handled by update(), since the
+     * payment is already confirmed) links the subscription then.
+     *
+     * @param array<string, mixed>   $metadata The order's metadata.
+     * @param iterable<int, object>  $lines    The order lines the webhook carried, if any.
+     * @param bool                   $onlyWhenUnlinked Skip a subscription that already has a Vatly id (redeliveries).
      */
-    private function activateCheckoutSubscription(StoreOrderData $data): void
+    private function activateCheckoutSubscription(string $vatlyOrderId, array $metadata, iterable $lines, bool $testmode, bool $onlyWhenUnlinked = false): void
     {
-        $fluentCartSubId = (int) (($data->metadata ?? [])['fluentcart_subscription_id'] ?? 0);
+        $fluentCartSubId = (int) ($metadata['fluentcart_subscription_id'] ?? 0);
         if ($fluentCartSubId === 0) {
             return;
         }
 
-        // The webhook carries the lines; a payload stored before it did needs one GET.
-        $vatlySubId = LinkedSubscription::vatlySubscriptionId($data->lines)
-            ?? LinkedSubscription::vatlySubscriptionId($this->fetchVatlyOrder($data->vatlyId)?->lines() ?? []);
-        if ($vatlySubId === null) {
+        $subscription = Subscription::query()->find($fluentCartSubId);
+        if ($subscription !== null && $onlyWhenUnlinked && (string) $subscription->vendor_subscription_id !== '') {
             return;
         }
 
-        $subscription = Subscription::query()->find($fluentCartSubId);
+        // The webhook carries the lines; a payload without the link needs one GET.
+        $vatlySubId = LinkedSubscription::vatlySubscriptionId($lines)
+            ?? LinkedSubscription::vatlySubscriptionId($this->fetchVatlyOrder($vatlyOrderId)?->lines() ?? []);
+
         $linkedElsewhere = $subscription !== null
+            && $vatlySubId !== null
             && ! in_array((string) $subscription->vendor_subscription_id, ['', $vatlySubId], true);
 
         if ($subscription === null || $linkedElsewhere) {
             error_log(sprintf(
                 '[vatly-for-fluentcart] order.paid %s: cannot link FluentCart subscription %d to %s',
-                $data->vatlyId,
+                $vatlyOrderId,
                 $fluentCartSubId,
-                $vatlySubId,
+                $vatlySubId ?? '(none)',
             ));
             return;
         }
 
-        (new FluentCartSubscriptionRepository($this->plugin))->activate($subscription, $vatlySubId, null, $data->testmode);
+        if ($vatlySubId === null) {
+            if ((string) $subscription->vendor_subscription_id !== '') {
+                return;
+            }
+
+            throw new RuntimeException(esc_html(sprintf(
+                '[vatly-for-fluentcart] order.paid %s: Vatly has not linked its subscription to the order yet, so FluentCart subscription %d stays pending; Vatly will retry',
+                $vatlyOrderId,
+                $fluentCartSubId,
+            )));
+        }
+
+        (new FluentCartSubscriptionRepository($this->plugin))->activate($subscription, $vatlySubId, null, $testmode);
     }
 
     /**

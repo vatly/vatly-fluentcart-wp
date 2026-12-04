@@ -137,7 +137,6 @@ abstract class TestCase extends PhpUnitTestCase
             'id'       => $id,
             'resource' => 'subscription',
             'testmode' => false,
-            'metadata' => (object) [],
         ], $fields)));
 
         $subscription = ResourceFactory::createResourceFromApiResult(
