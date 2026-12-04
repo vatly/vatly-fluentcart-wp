@@ -300,8 +300,9 @@ class FluentCartOrderRepositoryTest extends TestCase
     public function test_a_subscription_link_that_arrives_late_is_made_on_redelivery(): void
     {
         // Vatly sends order.paid before it has linked the order line to the new
-        // subscription. The payment is confirmed, but the webhook fails so Vatly
-        // redelivers it.
+        // subscription. The payment is confirmed and the subscription left
+        // pending; RetryOrderPaidUntilSubscriptionLinked then fails the webhook
+        // so Vatly redelivers it.
         $checkout = new OrderTransaction();
         $checkout->id = 5;
         $checkout->status = 'pending';
@@ -311,42 +312,48 @@ class FluentCartOrderRepositoryTest extends TestCase
         $unlinked = $this->vatlyOrder('order_signup_2', [['id' => 'orderline_1', 'productType' => 'subscription_plan', 'relatedResources' => ['subscriptionId' => null]]]);
         $metadata = ['fluentcart_transaction_id' => '5', 'fluentcart_subscription_id' => '12'];
 
-        try {
-            (new FluentCartOrderRepository($this->pluginReturningOrder($unlinked)))->store(new StoreOrderData(
-                vatlyId: 'order_signup_2', customerId: 'customer_1', status: 'paid', total: 2420,
-                currency: 'EUR', testmode: false, metadata: $metadata, lines: [],
-            ));
-            self::fail('order.paid must fail while the subscription link is missing');
-        } catch (\RuntimeException $e) {
-            self::assertStringContainsString('Vatly will retry', $e->getMessage());
-        }
+        (new FluentCartOrderRepository($this->pluginReturningOrder($unlinked)))->store(new StoreOrderData(
+            vatlyId: 'order_signup_2', customerId: 'customer_1', status: 'paid', total: 2420,
+            currency: 'EUR', testmode: false, metadata: $metadata, lines: [],
+        ));
 
         self::assertSame('succeeded', $checkout->status, 'the payment is confirmed on the first delivery');
         self::assertSame('intended', $subscription->status);
         self::assertSame([], \FluentCart\App\Events\Subscription\SubscriptionActivated::$dispatched);
 
-        // The redelivery finds the confirmed payment and goes to update(); by now
-        // the order's line links the subscription.
+        // A redelivery that comes before Vatly links the subscription leaves it pending.
+        $checkout->vendor_charge_id = 'order_signup_2';
+        $update = new UpdateOrderData(status: 'paid', metadata: $metadata);
+        Builder::$nextResults = [$subscription];
+        (new FluentCartOrderRepository($this->pluginReturningOrder($unlinked)))->update(new FluentCartOrder($checkout), $update);
+
+        self::assertSame('intended', $subscription->status);
+        self::assertSame('', (string) $subscription->vendor_subscription_id);
+
+        // The next redelivery finds the order's line linked to the subscription.
         $linked = $this->vatlyOrder('order_signup_2', [['id' => 'orderline_1', 'productType' => 'subscription_plan', 'relatedResources' => ['subscriptionId' => 'subscription_C']]]);
         $plugin = $this->pluginReturningOrder($linked, $this->vatlySubscription('subscription_C', [
             'customerId'    => 'customer_1',
             'nextRenewalAt' => '2026-12-19T10:24:16+00:00',
         ]));
-        $checkout->vendor_charge_id = 'order_signup_2';
-        $repository = new FluentCartOrderRepository($plugin);
-        $update = new UpdateOrderData(status: 'paid', metadata: $metadata);
 
         Builder::$nextResults = [$subscription];
-        $repository->update(new FluentCartOrder($checkout), $update);
+        (new FluentCartOrderRepository($plugin))->update(new FluentCartOrder($checkout), $update);
 
         self::assertSame('active', $subscription->status);
         self::assertSame('subscription_C', $subscription->vendor_subscription_id);
         self::assertCount(1, \FluentCart\App\Events\Subscription\SubscriptionActivated::$dispatched);
 
-        // A later redelivery, after the subscription was canceled, changes nothing.
+        // A later redelivery, after the subscription was canceled, neither asks
+        // Vatly for the order nor changes anything.
         $subscription->status = 'canceled';
+        $neverFetches = Mockery::mock(\Vatly\Fluent\Vatly::class);
+        $neverFetches->shouldReceive('getOrder')->never();
+        $property = (new \ReflectionClass(Plugin::class))->getProperty('vatly');
+        $property->setAccessible(true);
+        $property->setValue($plugin, $neverFetches);
         Builder::$nextResults = [$subscription];
-        $repository->update(new FluentCartOrder($checkout), $update);
+        (new FluentCartOrderRepository($plugin))->update(new FluentCartOrder($checkout), $update);
 
         self::assertSame('canceled', $subscription->status);
         self::assertCount(1, \FluentCart\App\Events\Subscription\SubscriptionActivated::$dispatched);

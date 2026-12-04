@@ -363,8 +363,9 @@ final class FluentCartOrderRepository implements OrderRepositoryInterface
      *
      * Vatly fills the line link once it has created the subscription, which
      * can be after it sends order.paid. When neither the webhook nor a fresh
-     * GET of the order has it yet, throw: the webhook fails and Vatly
-     * redelivers it, and the redelivery (handled by update(), since the
+     * GET of the order has it yet, leave it:
+     * {@see \Vatly\FluentCart\Webhook\Reactions\RetryOrderPaidUntilSubscriptionLinked}
+     * fails the webhook, and the redelivery (handled by update(), since the
      * payment is already confirmed) links the subscription then.
      *
      * @param array<string, mixed>   $metadata The order's metadata.
@@ -401,16 +402,10 @@ final class FluentCartOrderRepository implements OrderRepositoryInterface
             return;
         }
 
+        // Not linked by Vatly yet: RetryOrderPaidUntilSubscriptionLinked fails
+        // the webhook so the redelivery links it.
         if ($vatlySubId === null) {
-            if ((string) $subscription->vendor_subscription_id !== '') {
-                return;
-            }
-
-            throw new RuntimeException(esc_html(sprintf(
-                '[vatly-for-fluentcart] order.paid %s: Vatly has not linked its subscription to the order yet, so FluentCart subscription %d stays pending; Vatly will retry',
-                $vatlyOrderId,
-                $fluentCartSubId,
-            )));
+            return;
         }
 
         (new FluentCartSubscriptionRepository($this->plugin))->activate($subscription, $vatlySubId, null, $testmode);
