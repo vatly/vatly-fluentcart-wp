@@ -7,6 +7,7 @@ namespace Vatly\FluentCart\Webhook\Reactions;
 use FluentCart\App\Models\Order;
 use Vatly\Fluent\Contracts\WebhookReactionInterface;
 use Vatly\API\Webhooks\Events\OrderPaid;
+use Vatly\FluentCart\Support\FluentCartAmount;
 
 /**
  * MoR polish: stamp the Vatly customer-facing invoice URL + invoice number
@@ -73,8 +74,10 @@ final class StampVatlyInvoiceOnPaid implements WebhookReactionInterface
         $grossTotal = (float) $event->total->value;
         $subtotal = (float) $event->subtotal->value;
 
-        $order->updateMeta('_vatly_gross_total', number_format($grossTotal, 2, '.', '') . ' ' . $currency);
-        $order->updateMeta('_vatly_tax_total', number_format(max(0.0, $grossTotal - $subtotal), 2, '.', '') . ' ' . $currency);
+        $decimals = FluentCartAmount::decimals($currency);
+
+        $order->updateMeta('_vatly_gross_total', number_format($grossTotal, $decimals, '.', '') . ' ' . $currency);
+        $order->updateMeta('_vatly_tax_total', number_format(max(0.0, $grossTotal - $subtotal), $decimals, '.', '') . ' ' . $currency);
 
         $order->updateMeta('_vatly_mor_disclosure', __('This purchase was processed by Vatly as Merchant of Record. Vatly charged and handles the VAT, and provides the legally valid invoice.', 'vatly-for-fluentcart'));
     }

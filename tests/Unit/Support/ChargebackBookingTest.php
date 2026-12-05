@@ -66,6 +66,34 @@ final class ChargebackBookingTest extends TestCase
         );
     }
 
+    /**
+     * FluentCart stores ¥7400 as 740000, so a full JPY chargeback of "7400"
+     * takes back the whole 740000, not 7400 of it.
+     */
+    public function test_a_jpy_chargeback_takes_back_the_amount_in_fluentcarts_storage(): void
+    {
+        $order = new Order();
+        $order->id = 1;
+        $order->total_amount = 740000;
+        $order->total_paid = 740000;
+        $order->payment_status = 'paid';
+
+        $charge = new OrderTransaction();
+        $charge->id = 1;
+        $charge->total = 740000;
+        $charge->status = 'succeeded';
+        $charge->transaction_type = 'charge';
+        $charge->currency = 'JPY';
+        $charge->order = $order;
+
+        Builder::$nextResults = [$charge];
+        ChargebackBooking::recordLost('order_1', 'chargeback_jpy', new Money('JPY', '7400'), 'fraudulent');
+
+        self::assertSame(740000, $charge->meta['vatly_chargeback_amount']);
+        self::assertSame(0, $order->total_paid);
+        self::assertSame('failed', $order->payment_status);
+    }
+
     public function test_a_partial_chargeback_leaves_the_order_partially_paid(): void
     {
         $order = new Order();

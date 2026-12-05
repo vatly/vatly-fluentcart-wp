@@ -115,6 +115,43 @@ class RefundServiceTest extends TestCase
         ], Refund::$lastRecorded[0]);
     }
 
+    /**
+     * FluentCart hands over ¥500 as 50000; the API wants "500" for JPY, which
+     * takes no decimals, and "5.00" for EUR.
+     *
+     * @dataProvider partialRefundCurrencies
+     */
+    public function test_partial_refund_sends_the_amount_with_the_currencys_decimals(string $currency, int $stored, string $value): void
+    {
+        $orders = Mockery::mock(OrderEndpoint::class);
+        $orders->shouldReceive('get')->andReturn($this->orderWithLines([$this->line('order_item_1', $currency)]));
+
+        $refunds = Mockery::mock(OrderRefundEndpoint::class);
+        $refunds->shouldReceive('createForOrderId')
+            ->once()
+            // Strict: Mockery's plain `with()` compares loosely, and '500.00' == '500'.
+            ->with('order_abc', Mockery::on(static fn (array $body): bool => $body === [
+                'items' => [['itemId' => 'order_item_1', 'amount' => ['value' => $value, 'currency' => $currency]]],
+            ]))
+            ->andReturn($this->refundResource('refund_minor', 'pending'));
+
+        $result = $this->serviceWith($orders, $refunds)->refund($this->transaction('order_abc', $stored * 4, $currency), $stored, []);
+
+        self::assertSame('refund_minor', $result);
+        self::assertSame($stored, Refund::$lastRecorded[0]['total']);
+    }
+
+    /**
+     * @return array<string, array{string, int, string}>
+     */
+    public static function partialRefundCurrencies(): array
+    {
+        return [
+            'EUR, unchanged' => ['EUR', 500, '5.00'],
+            'JPY, no decimals' => ['JPY', 50000, '500'],
+        ];
+    }
+
     public function test_single_line_partial_refund_omits_description_when_no_reason(): void
     {
         $orders = Mockery::mock(OrderEndpoint::class);
