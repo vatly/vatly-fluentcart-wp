@@ -646,6 +646,20 @@ namespace FluentCart\App\Events\Subscription {
 
 namespace FluentCart\Api {
 
+    class CurrencySettings
+    {
+        /** @var string phpunit-only: the store currency */
+        public static string $currency = 'EUR';
+
+        /**
+         * @return mixed
+         */
+        public static function get(string $key = '')
+        {
+            return $key === 'currency' ? self::$currency : null;
+        }
+    }
+
     class StoreSettings
     {
         /** @var string phpunit-only: the store's order mode */

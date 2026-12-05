@@ -12,6 +12,7 @@ use Vatly\Fluent\CustomerProfile;
 use Vatly\Fluent\Exceptions\CustomerAlreadyBoundException;
 use Vatly\Fluent\Exceptions\IncompleteInformationException;
 use Vatly\FluentCart\Plugin;
+use Vatly\FluentCart\Support\FluentCartAmount;
 
 /**
  * Bridges FluentCart's PaymentInstance to a Vatly hosted checkout session.
@@ -42,6 +43,18 @@ final class Processor
         $order = $paymentInstance->order;
         $transaction = $paymentInstance->transaction;
         $isSubscription = ! empty($paymentInstance->subscription);
+
+        // Also checked here, not only in VatlyGateway::isCurrencySupported():
+        // a multi-currency store can take an order in a currency other than
+        // its own, and nothing is created at Vatly for one FluentCart can't store.
+        $currency = (string) ($order->currency ?? $transaction->currency ?? '');
+        if ($currency !== '' && ! FluentCartAmount::isSupported($currency)) {
+            return [
+                'status'  => 'failed',
+                /* translators: %s: ISO currency code, such as BHD. */
+                'message' => sprintf(__('Vatly can\'t take payments in %s in FluentCart: FluentCart doesn\'t support currencies with three decimals.', 'vatly-for-fluentcart'), strtoupper($currency)),
+            ];
+        }
 
         try {
             $profile = $this->resolveCustomerProfile($order);

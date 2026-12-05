@@ -85,8 +85,7 @@ class FluentCartRefundRepositoryTest extends TestCase
 
     /**
      * A signed refund.completed webhook books the net in FluentCart's storage,
-     * which is ×100 for every currency: €16.50 → 1650, ¥1650 → 165000. A
-     * three-decimal amount FluentCart can hold (16.500 BHD) books as 1650.
+     * which is ×100 for every currency: €16.50 → 1650, ¥1650 → 165000.
      *
      * @dataProvider refundWebhookCurrencies
      */
@@ -111,23 +110,40 @@ class FluentCartRefundRepositoryTest extends TestCase
         return [
             'EUR, unchanged'            => ['EUR', '16.50', 1650],
             'JPY, stored x100'          => ['JPY', '1650', 165000],
-            'BHD with a zero 3rd digit' => ['BHD', '16.500', 1650],
         ];
     }
 
-    public function test_a_refund_webhook_with_fils_fluentcart_cannot_store_is_refused_not_rounded(): void
+    /**
+     * FluentCart cannot store a three-decimal currency, so its amounts are
+     * refused, never rounded or truncated, even when the last digit is 0.
+     *
+     * @dataProvider threeDecimalAmounts
+     */
+    public function test_a_refund_webhook_in_a_three_decimal_currency_is_refused_not_booked(string $currency, string $net): void
     {
         $charge     = new OrderTransaction();
         $charge->id = 7;
         Builder::$nextResults = [null, $charge];
 
         try {
-            $this->processRefundWebhook('BHD', '16.505');
-            self::fail('A BHD amount with fils must not be booked rounded.');
+            $this->processRefundWebhook($currency, $net);
+            self::fail("A {$currency} refund must not be booked.");
         } catch (\UnexpectedValueException $e) {
-            self::assertStringContainsString('BHD', $e->getMessage());
+            self::assertStringContainsString($currency, $e->getMessage());
         }
         self::assertNull(Refund::$lastRecorded);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function threeDecimalAmounts(): array
+    {
+        return [
+            'BHD with fils'    => ['BHD', '16.505'],
+            'BHD, 3rd digit 0' => ['BHD', '16.500'],
+            'KWD'              => ['KWD', '3.250'],
+        ];
     }
 
     private function processRefundWebhook(string $currency, string $net): void

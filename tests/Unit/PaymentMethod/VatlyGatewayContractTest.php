@@ -59,4 +59,37 @@ final class VatlyGatewayContractTest extends TestCase
         self::assertSame('success', $captured['status']);
         self::assertSame('hosted', $captured['payment_args']['checkout_mode']);
     }
+
+    /**
+     * FluentCart leaves a gateway out of checkout when isCurrencySupported()
+     * is false; Vatly must not be offered for a three-decimal store currency.
+     *
+     * @dataProvider storeCurrencies
+     */
+    public function test_vatly_is_offered_only_for_currencies_fluentcart_can_store(string $currency, bool $offered): void
+    {
+        \FluentCart\Api\CurrencySettings::$currency = $currency;
+
+        try {
+            self::assertSame($offered, $this->gateway()->isCurrencySupported());
+        } finally {
+            \FluentCart\Api\CurrencySettings::$currency = 'EUR';
+        }
+    }
+
+    /**
+     * @return array<string, array{string, bool}>
+     */
+    public static function storeCurrencies(): array
+    {
+        return [
+            'EUR' => ['EUR', true],
+            'USD' => ['USD', true],
+            'JPY' => ['JPY', true],
+            'BHD' => ['BHD', false],
+            'KWD' => ['KWD', false],
+            'OMR' => ['OMR', false],
+            'TND' => ['TND', false],
+        ];
+    }
 }
