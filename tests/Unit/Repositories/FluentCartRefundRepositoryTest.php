@@ -83,6 +83,96 @@ class FluentCartRefundRepositoryTest extends TestCase
         self::assertSame($charge, $parent);
     }
 
+    /**
+     * A signed refund.completed webhook books the net in FluentCart's storage,
+     * which is ×100 for every currency: €16.50 → 1650, ¥1650 → 165000. A
+     * three-decimal amount FluentCart can hold (16.500 BHD) books as 1650.
+     *
+     * @dataProvider refundWebhookCurrencies
+     */
+    public function test_a_refund_webhook_books_the_net_in_fluentcarts_storage_for_every_currency(string $currency, string $net, int $stored): void
+    {
+        $charge     = new OrderTransaction();
+        $charge->id = 7;
+        // findByVatlyId() finds no refund row yet; store() then finds the charge.
+        Builder::$nextResults = [null, $charge];
+
+        $this->processRefundWebhook($currency, $net);
+
+        [$args] = Refund::$lastRecorded;
+        self::assertSame($stored, $args['total']);
+    }
+
+    /**
+     * @return array<string, array{string, string, int}>
+     */
+    public static function refundWebhookCurrencies(): array
+    {
+        return [
+            'EUR, unchanged'            => ['EUR', '16.50', 1650],
+            'JPY, stored x100'          => ['JPY', '1650', 165000],
+            'BHD with a zero 3rd digit' => ['BHD', '16.500', 1650],
+        ];
+    }
+
+    public function test_a_refund_webhook_with_fils_fluentcart_cannot_store_is_refused_not_rounded(): void
+    {
+        $charge     = new OrderTransaction();
+        $charge->id = 7;
+        Builder::$nextResults = [null, $charge];
+
+        try {
+            $this->processRefundWebhook('BHD', '16.505');
+            self::fail('A BHD amount with fils must not be booked rounded.');
+        } catch (\UnexpectedValueException $e) {
+            self::assertStringContainsString('BHD', $e->getMessage());
+        }
+        self::assertNull(Refund::$lastRecorded);
+    }
+
+    private function processRefundWebhook(string $currency, string $net): void
+    {
+        $money   = static fn (string $value): array => ['currency' => $currency, 'value' => $value];
+        $payload = (string) json_encode([
+            'id'         => 'webhook_event_minor',
+            'resource'   => 'webhook_event',
+            'eventName'  => 'refund.completed',
+            'entityType' => 'refund',
+            'entityId'   => 'rfd_minor',
+            'testmode'   => true,
+            'createdAt'  => '2026-01-01T00:00:00Z',
+            'object'     => [
+                'id'              => 'rfd_minor',
+                'resource'        => 'refund',
+                'createdAt'       => '2026-01-01T00:00:00+00:00',
+                'testmode'        => true,
+                'status'          => 'refunded',
+                'customerId'      => 'cus_1',
+                'originalOrderId' => 'order_9',
+                'total'           => $money($net),
+                'subtotal'        => $money($net),
+                'taxSummary'      => [],
+            ],
+        ]);
+
+        $bindings = Mockery::mock(\Vatly\Fluent\Contracts\CustomerBindingRepository::class);
+        $bindings->shouldReceive('hostCustomerIdFor')->andReturnNull();
+        $bindings->shouldReceive('record');
+        $calls = Mockery::mock(\Vatly\Fluent\Contracts\WebhookCallRepositoryInterface::class);
+        $calls->shouldReceive('record');
+        $dispatcher = Mockery::mock(\Vatly\Fluent\Contracts\EventDispatcherInterface::class);
+        $dispatcher->shouldReceive('dispatch');
+
+        $timestamp = time();
+        (new \Vatly\Fluent\Webhooks\WebhookProcessor(
+            new \Vatly\API\Webhooks\WebhookEventFactory(new VatlyApiClient()),
+            $calls,
+            $dispatcher,
+            'secret',
+            reactions: [new \Vatly\Fluent\Webhooks\Reactions\SyncRefundOnStatusChange(new FluentCartRefundRepository(), $bindings)],
+        ))->handle($payload, "t={$timestamp},v1=" . hash_hmac('sha256', $timestamp . '.' . $payload, 'secret'));
+    }
+
     public function test_store_skips_when_no_matching_charge_transaction(): void
     {
         // Nothing staged, so the charge lookup returns null: the Vatly order

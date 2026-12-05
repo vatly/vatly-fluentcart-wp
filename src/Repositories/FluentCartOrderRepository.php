@@ -21,6 +21,7 @@ use Vatly\FluentCart\Models\FluentCartOrder;
 use Vatly\FluentCart\Plugin;
 use Vatly\FluentCart\Support\LinkedSubscription;
 use Vatly\FluentCart\Webhook\SubscriptionNotFoundException;
+use Vatly\FluentCart\Support\FluentCartAmount;
 
 /**
  * Bridges fluent's OrderRepository contract to FluentCart's data layer.
@@ -311,7 +312,7 @@ final class FluentCartOrderRepository implements OrderRepositoryInterface
                 'payment_mode'     => $data->testmode ? 'test' : 'live',
                 // The merchant's net, as on the initial order: Vatly's total
                 // includes the VAT it charged as Merchant of Record.
-                'total'            => $data->subtotal ?? $data->total,
+                'total'            => FluentCartAmount::fromMinorUnits($data->subtotal ?? $data->total, $data->currency),
                 'currency'         => $data->currency,
                 'vendor_charge_id' => $data->vatlyId,
             ],
@@ -435,7 +436,7 @@ final class FluentCartOrderRepository implements OrderRepositoryInterface
         $transaction = new OrderTransaction();
         $transaction->vendor_charge_id = $data->vatlyId;
         $transaction->status           = $data->status;
-        $transaction->total            = $data->total;
+        $transaction->total            = FluentCartAmount::fromMinorUnits($data->total, $data->currency);
         $transaction->currency         = $data->currency;
         $transaction->invoice_number   = $data->invoiceNumber;
         $transaction->payment_method   = 'vatly';
