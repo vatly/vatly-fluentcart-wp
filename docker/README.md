@@ -82,7 +82,16 @@ curl -s -X POST http://localhost:8081/__webhook/refund.completed \
 curl -s -X POST http://localhost:8081/__dashboard/orders/order_test/refunds \
   -H 'Content-Type: application/json' \
   -d '{"items":[{"itemId":"order_item_order_test_2","amount":{"value":"10.00","currency":"EUR"}}],"lineExtra":{"futureField":true}}'
+# Send a subscription checkout's order.paid before its line links the
+# subscription (the plugin then answers 500 so Vatly redelivers), and later
+# link it and redeliver order.paid:
+curl -s -X POST http://localhost:8081/__mock/late-subscription-link -d '{"on":true}'
+curl -s -X POST http://localhost:8081/__dashboard/orders/order_test/link-subscription
 ```
+
+Like the real API, a subscription carries no metadata; its checkout's paid
+order has a `subscription_plan` line whose `relatedResources.subscriptionId`
+names it.
 
 A one-off checkout's paid order gets one line per product the gateway sent,
 at €10.00 net per unit, with ids `order_item_{orderId}_{n}`.

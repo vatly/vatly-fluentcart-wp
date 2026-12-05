@@ -24,6 +24,7 @@ use Vatly\FluentCart\Webhook\Reactions\HandleChargebackReceived;
 use Vatly\FluentCart\Webhook\Reactions\HandleChargebackReversed;
 use Vatly\FluentCart\Webhook\Reactions\HandlePaymentFailedOnDunning;
 use Vatly\FluentCart\Webhook\Reactions\StampVatlyCreditNoteOnRefundCompleted;
+use Vatly\FluentCart\Webhook\Reactions\RetryOrderPaidUntilSubscriptionLinked;
 use Vatly\FluentCart\Webhook\Reactions\StampVatlyInvoiceOnPaid;
 use Vatly\FluentCart\Webhook\WebhookCallRepository;
 
@@ -203,6 +204,10 @@ final class Plugin
                 // merchant-side license-revocation / re-enable hooks.
                 new HandleChargebackReceived($this, $bindings),
                 new HandleChargebackReversed($this, $bindings),
+                // Last: fails an order.paid whose checkout subscription Vatly
+                // hasn't linked yet, after everything else ran, so Vatly
+                // redelivers it and the redelivery links the subscription.
+                new RetryOrderPaidUntilSubscriptionLinked(),
             ],
         ));
 
