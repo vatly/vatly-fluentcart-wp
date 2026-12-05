@@ -16,6 +16,7 @@ use Vatly\Fluent\Contracts\RefundInterface;
 use Vatly\Fluent\Contracts\RefundRepositoryInterface;
 use Vatly\Fluent\Data\StoreRefundData;
 use Vatly\Fluent\Data\UpdateRefundData;
+use Vatly\FluentCart\Support\FluentCartAmount;
 use Vatly\FluentCart\Models\FluentCartRefund;
 use Vatly\FluentCart\Plugin;
 
@@ -128,7 +129,7 @@ final class FluentCartRefundRepository implements RefundRepositoryInterface
         // Merchant-of-Record accounting: record the NET refund (subtotal),
         // matching the net the charge side books, not Vatly's gross `total`
         // (net + VAT). Fall back to the gross only if Vatly sent no subtotal.
-        $net = $data->subtotal ?? $data->total;
+        $net = FluentCartAmount::fromMinorUnits($data->subtotal ?? $data->total, $data->currency);
         if ($net <= 0) {
             error_log(sprintf(
                 '[vatly-for-fluentcart] refund %s has no positive net amount to record. Skipping.',
@@ -290,7 +291,7 @@ final class FluentCartRefundRepository implements RefundRepositoryInterface
         $amounts = [];
         $vatlyOrderLineIds = null;
         foreach ($lines as $line) {
-            $amount = isset($line->subtotal) ? $line->subtotal->toCents() : 0;
+            $amount = isset($line->subtotal) ? FluentCartAmount::fromMoney($line->subtotal) : 0;
             if ($amount === 0) {
                 continue;
             }

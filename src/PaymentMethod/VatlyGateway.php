@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Vatly\FluentCart\PaymentMethod;
 
+use FluentCart\Api\CurrencySettings;
 use FluentCart\App\Models\OrderTransaction;
 use FluentCart\App\Modules\PaymentMethods\Core\AbstractPaymentGateway;
 use FluentCart\App\Services\Payments\PaymentInstance;
 use Vatly\FluentCart\Plugin;
+use Vatly\FluentCart\Support\FluentCartAmount;
 use Vatly\FluentCart\Webhook\IPN;
 
 /**
@@ -158,6 +160,16 @@ final class VatlyGateway extends AbstractPaymentGateway
     /**
      * @return array<string, mixed>
      */
+    /**
+     * FluentCart leaves a gateway out of checkout when this is false. Its ×100
+     * storage cannot hold a three-decimal currency such as BHD, so Vatly is
+     * not offered for one.
+     */
+    public function isCurrencySupported(): bool
+    {
+        return FluentCartAmount::isSupported((string) CurrencySettings::get('currency'));
+    }
+
     public function makePaymentFromPaymentInstance(PaymentInstance $paymentInstance): array
     {
         return (new Processor($this->plugin))->process($paymentInstance);

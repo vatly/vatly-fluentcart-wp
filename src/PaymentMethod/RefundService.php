@@ -11,6 +11,7 @@ use Throwable;
 use Vatly\API\Types\RefundStatus as VatlyRefundStatus;
 use Vatly\API\VatlyApiClient;
 use Vatly\FluentCart\Plugin;
+use Vatly\FluentCart\Support\FluentCartAmount;
 use WP_Error;
 
 /**
@@ -324,11 +325,12 @@ final class RefundService
      */
     private function refundItem(object $line, int $cents, OrderTransaction $transaction, array $args): array
     {
+        $currency = $line->total->currency ?? ($transaction->currency ?? null);
         $item = [
             'itemId' => $line->id,
             'amount' => [
-                'value'    => number_format($cents / 100, 2, '.', ''),
-                'currency' => $line->total->currency ?? ($transaction->currency ?? null),
+                'value'    => FluentCartAmount::toApiValue($cents, (string) $currency),
+                'currency' => $currency,
             ],
         ];
         if ((string) ($args['reason'] ?? '') !== '') {
@@ -383,7 +385,7 @@ final class RefundService
             if (in_array((string) ($refund->status ?? ''), [VatlyRefundStatus::FAILED, VatlyRefundStatus::CANCELED], true)) {
                 continue;
             }
-            if (! isset($refund->subtotal) || $refund->subtotal->toCents() !== $netAmount) {
+            if (! isset($refund->subtotal) || FluentCartAmount::fromMoney($refund->subtotal) !== $netAmount) {
                 continue;
             }
             $matches[] = $refund;

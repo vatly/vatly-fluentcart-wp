@@ -38,7 +38,7 @@ final class ChargebackBooking
         // merchant's net sale, so never book more than it.
         $amount = (int) $transaction->total;
         if ($netAmount !== null) {
-            $amount = min($amount, $netAmount->toCents());
+            $amount = min($amount, FluentCartAmount::fromMoney($netAmount));
         }
 
         $transaction->transaction_type = 'dispute';

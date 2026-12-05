@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "09f208283b26b5531781828ec4edf5bf",
+    "content-hash": "16e0ac79707ad1e4031ea4601b55e285",
     "packages": [
         {
             "name": "composer/ca-bundle",
@@ -81,16 +81,16 @@
         },
         {
             "name": "vatly/vatly-api-php",
-            "version": "v0.1.0-alpha.43",
+            "version": "v0.1.0-alpha.45",
             "source": {
                 "type": "git",
                 "url": "https://github.com/vatly/vatly-api-php.git",
-                "reference": "44fdc17bb407feb2ee4d86c9b8cba68a9636711f"
+                "reference": "5ddb96189e73cad38bbe0725d739af6874a2fbd8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/vatly/vatly-api-php/zipball/44fdc17bb407feb2ee4d86c9b8cba68a9636711f",
-                "reference": "44fdc17bb407feb2ee4d86c9b8cba68a9636711f",
+                "url": "https://api.github.com/repos/vatly/vatly-api-php/zipball/5ddb96189e73cad38bbe0725d739af6874a2fbd8",
+                "reference": "5ddb96189e73cad38bbe0725d739af6874a2fbd8",
                 "shasum": ""
             },
             "require": {
@@ -100,7 +100,7 @@
                 "ext-intl": "*",
                 "ext-json": "*",
                 "ext-openssl": "*",
-                "php": "^8.0"
+                "php": "^8.1"
             },
             "require-dev": {
                 "friendsofphp/php-cs-fixer": "^3.13",
@@ -144,28 +144,28 @@
             ],
             "support": {
                 "issues": "https://github.com/vatly/vatly-api-php/issues",
-                "source": "https://github.com/vatly/vatly-api-php/tree/v0.1.0-alpha.43"
+                "source": "https://github.com/vatly/vatly-api-php/tree/v0.1.0-alpha.45"
             },
-            "time": "2026-12-03T22:26:01+00:00",
-            "published-time": "2026-12-03T22:26:08+00:00"
+            "time": "2026-12-04T06:34:48+00:00",
+            "published-time": "2026-12-04T06:34:54+00:00"
         },
         {
             "name": "vatly/vatly-fluent-php",
-            "version": "v0.8.0-alpha.40",
+            "version": "v0.8.0-alpha.41",
             "source": {
                 "type": "git",
                 "url": "https://github.com/vatly/vatly-fluent-php.git",
-                "reference": "c91c497cc835accabd849e74b44e21ee8e457d58"
+                "reference": "37e7579c645697f5a6c92cafbe475af62cf565a5"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/vatly/vatly-fluent-php/zipball/c91c497cc835accabd849e74b44e21ee8e457d58",
-                "reference": "c91c497cc835accabd849e74b44e21ee8e457d58",
+                "url": "https://api.github.com/repos/vatly/vatly-fluent-php/zipball/37e7579c645697f5a6c92cafbe475af62cf565a5",
+                "reference": "37e7579c645697f5a6c92cafbe475af62cf565a5",
                 "shasum": ""
             },
             "require": {
                 "php": "^8.1",
-                "vatly/vatly-api-php": "^0.1.0-alpha.43"
+                "vatly/vatly-api-php": "^0.1.0-alpha.45"
             },
             "require-dev": {
                 "mockery/mockery": "^1.6",
@@ -200,10 +200,10 @@
             ],
             "support": {
                 "issues": "https://github.com/vatly/vatly-fluent-php/issues",
-                "source": "https://github.com/vatly/vatly-fluent-php/tree/v0.8.0-alpha.40"
+                "source": "https://github.com/vatly/vatly-fluent-php/tree/v0.8.0-alpha.41"
             },
-            "time": "2026-12-03T22:41:14+00:00",
-            "published-time": "2026-12-03T22:41:26+00:00"
+            "time": "2026-12-05T18:20:01+00:00",
+            "published-time": "2026-12-05T18:20:06+00:00"
         }
     ],
     "packages-dev": [

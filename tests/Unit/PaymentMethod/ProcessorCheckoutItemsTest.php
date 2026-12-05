@@ -25,6 +25,36 @@ use Vatly\FluentCart\Tests\TestCase;
  */
 class ProcessorCheckoutItemsTest extends TestCase
 {
+    public function test_an_order_in_a_three_decimal_currency_creates_no_vatly_checkout(): void
+    {
+        $GLOBALS['fluent_cart_options'][\Vatly\FluentCart\PaymentMethod\VatlySettings::METHOD_HANDLER] = [
+            'is_active'           => 'yes',
+            'test_api_key'        => 'test_key',
+            'test_webhook_secret' => 'whsec',
+        ];
+        $vatly = Mockery::mock(Vatly::class);
+        $vatly->shouldNotReceive('checkoutBuilder');
+        $vatly->shouldNotReceive('subscriptionBuilder');
+
+        $order = new \stdClass();
+        $order->id = 7;
+        $order->currency = 'BHD';
+        $order->customer = null;
+        $order->email = 'buyer@example.test';
+        $order->customer_name = 'Buyer';
+        $order->order_items = [(object) ['post_id' => 100, 'quantity' => 1]];
+
+        $instance = new PaymentInstance();
+        $instance->order = $order;
+        $instance->transaction = $this->transactionStub();
+        $instance->subscription = null;
+
+        $result = (new Processor($this->pluginWith($vatly)))->process($instance);
+
+        self::assertSame('failed', $result['status']);
+        self::assertStringContainsString('BHD', $result['message']);
+    }
+
     public function test_checkout_items_use_id_key_not_product_id(): void
     {
         $captured = null;
