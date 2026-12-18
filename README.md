@@ -48,7 +48,7 @@ Vatly's job, not yours:
 1. Download the zip from the [latest release](https://github.com/vatly/vatly-fluentcart-wp/releases/latest). It bundles a namespace-scoped copy of the dependencies, so you don't need Composer and it can't clash with other plugins.
 2. In WordPress, go to **Plugins → Add New → Upload Plugin**, choose the zip, and **Activate**.
 
-**With Composer** (for sites that manage plugins with Composer, such as Bedrock with `composer/installers`). The dependencies are alpha releases, so allow alpha packages first:
+**With Composer** (for sites that manage plugins with Composer, such as Bedrock with `composer/installers`). The plugin and `vatly/vatly-fluent-php` are alpha releases, so allow alpha packages first. `prefer-stable` keeps the stable `vatly/vatly-api-php` SDK and your other dependencies on stable releases:
 
 ```bash
 composer config minimum-stability alpha
